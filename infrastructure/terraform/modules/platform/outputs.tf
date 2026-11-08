@@ -11,3 +11,4 @@ output "rds_endpoint" { value = aws_db_instance.this.address }
 output "objects_bucket" { value = aws_s3_bucket.objects.id }
 output "secret_arns" { value = { for k, s in aws_secretsmanager_secret.app : k => s.arn } }
 output "alarm_topic_arn" { value = aws_sns_topic.alarms.arn }
+output "worker_task_role_arn" { value = aws_iam_role.worker.arn }

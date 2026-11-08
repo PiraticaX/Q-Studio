@@ -34,7 +34,7 @@ module "network" {
   cidr               = var.vpc_cidr
   az_count           = 2
   single_nat_gateway = true
-  flow_logs          = false
+  flow_logs          = true
   tags               = local.tags
 }
 
@@ -65,6 +65,8 @@ module "platform" {
   email_from               = var.email_from
   smtp_host                = var.smtp_host
   alarm_email              = var.alarm_email
+
+  provider_assume_role_arns = var.provider_assume_role_arns
 }
 
 variable "region" {
@@ -90,6 +92,10 @@ variable "smtp_host" {
   type    = string
   default = ""
 }
+variable "provider_assume_role_arns" {
+  type    = list(string)
+  default = []
+}
 variable "alarm_email" {
   type    = string
   default = ""
@@ -105,3 +111,4 @@ output "db_bootstrap_task_definition" { value = module.platform.db_bootstrap_tas
 output "rds_endpoint" { value = module.platform.rds_endpoint }
 output "objects_bucket" { value = module.platform.objects_bucket }
 output "secret_arns" { value = module.platform.secret_arns }
+output "worker_task_role_arn" { value = module.platform.worker_task_role_arn }

@@ -33,6 +33,8 @@ from .security import token_hash
 log = logging.getLogger("qstudio.api")
 
 ROUTES: list[Route] = []
+# Route metadata for the generated API reference (scripts/gen_api_reference.py).
+ROUTE_META: list[dict] = []
 SESSION_COOKIE = "qs_session"
 CSRF_COOKIE = "qs_csrf"
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
@@ -253,6 +255,9 @@ def api(method: str, path: str, *, auth: str = "user", body: type[BaseModel] | N
 
         endpoint.__name__ = fn.__name__
         ROUTES.append(Route(path, endpoint, methods=[method]))
+        ROUTE_META.append({"method": method, "path": path, "auth": auth, "body": body, "csrf": csrf,
+                           "scope": scope, "rate": rate, "allow_unverified": allow_unverified,
+                           "doc": (fn.__doc__ or "").strip(), "module": fn.__module__, "name": fn.__name__})
         return fn
 
     return deco

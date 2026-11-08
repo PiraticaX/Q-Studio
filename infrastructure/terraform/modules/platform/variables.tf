@@ -121,3 +121,9 @@ variable "sandbox_memory_mb" {
   type    = number
   default = 2048
 }
+
+variable "provider_assume_role_arns" {
+  description = "IAM role ARNs (e.g. Amazon Braket execution roles) the worker may assume. Empty = none."
+  type        = list(string)
+  default     = []
+}

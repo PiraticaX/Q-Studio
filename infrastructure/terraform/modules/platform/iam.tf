@@ -70,3 +70,14 @@ resource "aws_iam_role_policy" "worker_objects" {
   role   = aws_iam_role.worker.id
   policy = jsonencode(local.object_access)
 }
+
+# Optional: Amazon Braket connections that use "IAM role to assume" let the worker assume only the
+# role ARNs listed here (each role's trust policy must also allow the worker task role).
+resource "aws_iam_role_policy" "worker_assume_provider_roles" {
+  count = length(var.provider_assume_role_arns) > 0 ? 1 : 0
+  role  = aws_iam_role.worker.id
+  policy = jsonencode({
+    Version   = "2012-10-17"
+    Statement = [{ Effect = "Allow", Action = ["sts:AssumeRole"], Resource = var.provider_assume_role_arns }]
+  })
+}

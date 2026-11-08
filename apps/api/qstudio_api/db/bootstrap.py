@@ -36,7 +36,7 @@ def main() -> int:
         exists = c.execute("SELECT 1 FROM pg_roles WHERE rolname = $1", [name])[1]
         verb = "ALTER" if exists else "CREATE"
         c.simple(f"{verb} ROLE {name} LOGIN PASSWORD {_lit(pw[role])} NOCREATEDB NOCREATEROLE")
-        print(f"{verb.lower()}d role {name}")
+        print(f"{'altered' if exists else 'created'} role {name}")
     c.simple(f"GRANT qstudio_owner TO {me}")  # lets a non-superuser master create a database owned by it
     if not c.execute("SELECT 1 FROM pg_database WHERE datname = $1", [dbname])[1]:
         c.simple(f"CREATE DATABASE {dbname} OWNER qstudio_owner ENCODING 'UTF8'")
