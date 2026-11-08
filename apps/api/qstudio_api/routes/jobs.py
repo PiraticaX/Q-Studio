@@ -1,0 +1,482 @@
+"""Execution jobs, experiments, results, logs and live status (Server-Sent Events)."""
+from __future__ import annotations
+
+import asyncio
+import csv
+import hashlib
+import io
+import json
+import uuid
+from typing import Literal
+
+from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
+from starlette.responses import Response, StreamingResponse
+
+from qstudio_quantum.algorithms import LIBRARY
+from qstudio_quantum.parsers import parse_source
+from qstudio_quantum.qsir import Circuit, QSIRError, validate
+from qstudio_quantum.simulator import MAX_DENSITY_QUBITS, MAX_STATEVECTOR_QUBITS, NoiseModel, SimulationError
+
+from ..db import Json, Tx
+from ..http import ApiError, Ctx, api, async_handler, forbidden, not_found
+from ..services.access import require_project
+from ..services.billing import check_job_quota
+from ..services.events import activity, audit
+
+ACTIVE = ("draft", "validating", "queued", "provisioning", "compiling", "submitted", "running", "collecting")
+TERMINAL = ("succeeded", "failed", "cancelled", "timed_out", "unknown")
+
+
+class JobBody(BaseModel):
+    kind: Literal["circuit", "source", "native", "algorithm"]
+    circuit_id: str | None = None
+    qsir: dict | None = None
+    source_path: str | None = None
+    source: str | None = Field(default=None, max_length=2_000_000)
+    framework: Literal["qiskit", "cirq", "pennylane", "openqasm", "python"] | None = None
+    algorithm_id: str | None = None
+    algorithm_params: dict = Field(default_factory=dict)
+    provider_id: str = "qstudio_local"
+    backend: str = "statevector"
+    credential_id: str | None = None
+    shots: int = Field(default=1024, ge=0, le=1_000_000)
+    seed: int | None = Field(default=None, ge=0, le=2**31 - 1)
+    noise: dict | None = None
+    parameter_bindings: dict[str, float] = Field(default_factory=dict)
+    allow_partial: bool = False
+    experiment_id: str | None = None
+    experiment_name: str | None = Field(default=None, max_length=200)
+    idempotency_key: str | None = Field(default=None, max_length=100)
+    confirm_hardware: bool = False
+    timeout_seconds: int | None = Field(default=None, ge=1, le=3600)
+
+
+class ExperimentBody(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    description: str = Field(default="", max_length=10000)
+    tags: list[str] = Field(default_factory=list)
+    parent_experiment_id: str | None = None
+
+
+def _event(t: Tx, job: dict, event_type: str, status: str | None = None, message: str | None = None) -> None:
+    t.execute("""INSERT INTO job_events (job_id, workspace_id, event_type, status, message) VALUES ($1,$2,$3,$4,$5)""",
+              job["id"], job["workspace_id"], event_type, status, message)
+
+
+def _resolve_circuit(t: Tx, ctx: Ctx, p: dict, b: JobBody) -> tuple[dict | None, dict | None, str | None, str | None]:
+    """Return (circuit qsir, conversion info, source text, source path)."""
+    if b.kind == "circuit":
+        if b.circuit_id:
+            row = t.fetchone("SELECT qsir FROM circuits WHERE id = $1::uuid AND project_id = $2 AND deleted_at IS NULL",
+                             b.circuit_id, p["id"])
+            if not row:
+                raise not_found("Circuit")
+            return row["qsir"], None, None, None
+        if b.qsir:
+            return b.qsir, None, None, None
+        raise ApiError(422, "missing_circuit", "Provide circuit_id or qsir")
+    if b.kind in ("source", "native"):
+        src, path = b.source, b.source_path
+        if path:
+            from .projects import clean_path, file_bytes
+            row = t.fetchone("SELECT * FROM project_files WHERE project_id = $1 AND path = $2 AND deleted_at IS NULL",
+                             p["id"], clean_path(path))
+            if not row:
+                raise not_found("Source file")
+            src = file_bytes(row).decode()
+        if not src:
+            raise ApiError(422, "missing_source", "Provide source_path or source")
+        if b.kind == "native":
+            return None, None, src, path
+        fw = b.framework if b.framework != "python" else None
+        res = parse_source(src, fw)
+        conv = {k: v for k, v in res.to_dict().items() if k != "circuit"}
+        if res.circuit is None:
+            raise ApiError(422, "conversion_failed", "No circuit could be extracted statically from this source. "
+                           "Use 'Run natively' for arbitrary Python, or fix the reported lines.", conv)
+        if res.fidelity in ("partial", "unsupported") and not b.allow_partial:
+            raise ApiError(422, "partial_conversion", "Some constructs could not be represented; the extracted "
+                           "circuit would not match your program. Fix them, run natively, or allow partial execution.", conv)
+        return res.circuit.to_dict(), conv, src, path
+    if b.kind == "algorithm":
+        a = LIBRARY.get(b.algorithm_id or "")
+        if not a:
+            raise not_found("Algorithm")
+        try:
+            c = a.build(b.algorithm_params)
+        except (ValueError, KeyError) as e:
+            raise ApiError(422, "invalid_parameters", str(e))
+        return c.to_dict(), None, None, None
+    raise ApiError(422, "invalid_kind", "Unknown job kind")
+
+
+@api("POST", "/api/v1/projects/{project_id}/jobs", body=JobBody, scope="jobs")
+def submit_job(ctx: Ctx):
+    b: JobBody = ctx.body
+    hardware = b.provider_id != "qstudio_local"
+    if b.backend not in ("statevector", "density_matrix") and not hardware:
+        raise ApiError(422, "invalid_backend", "Local backends: statevector, density_matrix")
+    try:
+        nm = NoiseModel.from_dict(b.noise)
+    except (SimulationError, TypeError) as e:
+        raise ApiError(422, "invalid_noise", str(e))
+    if nm and nm.gate_noise() and b.backend != "density_matrix":
+        raise ApiError(422, "invalid_backend", "Gate noise requires the density-matrix simulator")
+    with ctx.tx() as t:
+        p = require_project(t, ctx.user_id, ctx.uuid_param("project_id"), "job.run", allow_archived=False)
+        if hardware:
+            if "job.hardware" not in p["my_permissions"]:
+                raise forbidden("Your role cannot submit hardware jobs")
+            if not b.confirm_hardware:
+                raise ApiError(409, "confirmation_required", "External hardware submissions may incur provider charges. "
+                               "Review the preflight report and confirm explicitly.")
+            if not b.credential_id:
+                raise ApiError(422, "credential_required", "Select a provider connection for this job")
+            cred = t.fetchone("SELECT id, provider_id, status FROM provider_credentials WHERE id = $1::uuid AND revoked_at IS NULL",
+                              b.credential_id)
+            if not cred or cred["provider_id"] != b.provider_id:
+                raise not_found("Provider connection")
+        if b.idempotency_key:
+            prev = t.fetchone("SELECT id, status FROM execution_jobs WHERE submitted_by = $1 AND idempotency_key = $2",
+                              ctx.user_id, b.idempotency_key)
+            if prev:
+                return {"job": prev, "idempotent_replay": True}
+        qsir, conversion, source, source_path = _resolve_circuit(t, ctx, p, b)
+        num_qubits, circuit_hash = 0, None
+        if qsir is not None:
+            try:
+                c = Circuit.from_dict(qsir)
+                c.parameters = {**c.parameters, **b.parameter_bindings}
+                validate(c)
+            except QSIRError as e:
+                raise ApiError(422, "invalid_circuit", str(e), {"op_id": e.op_id})
+            num_qubits = c.num_qubits
+            circuit_hash = c.content_hash()
+            limit = MAX_DENSITY_QUBITS if b.backend == "density_matrix" else MAX_STATEVECTOR_QUBITS
+            if not hardware and num_qubits > limit:
+                raise ApiError(422, "too_many_qubits", f"{b.backend} simulation is limited to {limit} qubits "
+                               f"(memory grows as {'4' if b.backend == 'density_matrix' else '2'}^n)")
+        ws = t.fetchone("SELECT organisation_id FROM workspaces WHERE id = $1", p["workspace_id"])
+        quota = check_job_quota(t, ws["organisation_id"], num_qubits, b.shots, b.backend, hardware)
+        exp_id = b.experiment_id
+        if exp_id:
+            if not t.fetchval("SELECT 1 FROM experiments WHERE id = $1::uuid AND project_id = $2", exp_id, p["id"]):
+                raise not_found("Experiment")
+        else:
+            label = b.experiment_name or (f"{b.kind.title()} run · {source_path or b.algorithm_id or 'circuit'}")
+            exp_id = t.fetchval("""INSERT INTO experiments (project_id, workspace_id, name, created_by) VALUES ($1,$2,$3,$4)
+                                   RETURNING id""", p["id"], p["workspace_id"], label[:200], ctx.user_id)
+        spec = {"kind": b.kind, "circuit": qsir, "source": source, "source_path": source_path,
+                "framework": b.framework or (conversion or {}).get("framework"), "conversion": conversion,
+                "algorithm_id": b.algorithm_id, "algorithm_params": b.algorithm_params, "shots": b.shots, "seed": b.seed,
+                "noise": b.noise, "parameter_bindings": b.parameter_bindings, "method": b.backend,
+                "credential_id": b.credential_id, "allow_partial": b.allow_partial}
+        job = t.fetchone("""INSERT INTO execution_jobs (experiment_id, project_id, workspace_id, organisation_id, submitted_by, kind,
+                              mode, provider_id, backend, framework, status, idempotency_key, spec, source_file_path, source_hash,
+                              circuit_hash, shots, seed, timeout_seconds)
+                            VALUES ($1::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10,'queued',$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *""",
+                         exp_id, p["id"], p["workspace_id"], ws["organisation_id"], ctx.user_id, b.kind,
+                         "provider" if hardware else "managed", b.provider_id, b.backend, spec["framework"],
+                         b.idempotency_key, Json(spec), source_path,
+                         "sha256:" + hashlib.sha256(source.encode()).hexdigest() if source else None,
+                         circuit_hash, b.shots, b.seed, min(b.timeout_seconds or quota["timeout_seconds"], quota["timeout_seconds"]))
+        _event(t, job, "submitted", "queued", f"Queued for {b.provider_id}/{b.backend}")
+        t.execute("""INSERT INTO usage_records (organisation_id, workspace_id, user_id, meter, quantity, job_id)
+                     VALUES ($1,$2,$3,'jobs',1,$4)""", ws["organisation_id"], p["workspace_id"], ctx.user_id, job["id"])
+        activity(t, p, ctx.user_id, "job.submitted", {"job_id": str(job["id"]), "kind": b.kind, "backend": b.backend})
+        audit(t, ctx, "job.submitted", target_type="job", target_id=job["id"], workspace_id=p["workspace_id"],
+              details={"provider": b.provider_id, "backend": b.backend, "shots": b.shots, "hardware": hardware})
+    return {"job": _job_out(job), "conversion": conversion}
+
+
+def _job_out(j: dict) -> dict:
+    out = {k: v for k, v in j.items() if k != "spec"}
+    spec = j.get("spec") or {}
+    out["config"] = {k: spec.get(k) for k in ("shots", "seed", "noise", "parameter_bindings", "method", "algorithm_id",
+                                              "algorithm_params", "source_path", "framework")}
+    out["conversion"] = spec.get("conversion")
+    return out
+
+
+def _load_job(t: Tx, ctx: Ctx, perm: str = "project.read") -> tuple[dict, dict]:
+    j = t.fetchone("SELECT * FROM execution_jobs WHERE id = $1", ctx.uuid_param("job_id"))
+    if not j:
+        raise not_found("Job")
+    p = require_project(t, ctx.user_id, j["project_id"], perm)
+    return j, p
+
+
+@api("GET", "/api/v1/projects/{project_id}/jobs")
+def list_jobs(ctx: Ctx):
+    with ctx.tx(readonly=True) as t:
+        p = require_project(t, ctx.user_id, ctx.uuid_param("project_id"))
+        rows = t.fetch("""SELECT j.*, e.name AS experiment_name, u.display_name AS submitted_by_name,
+                                 r.summary AS result_summary
+                          FROM execution_jobs j LEFT JOIN experiments e ON e.id = j.experiment_id
+                          JOIN users u ON u.id = j.submitted_by LEFT JOIN execution_results r ON r.job_id = j.id
+                          WHERE j.project_id = $1 ORDER BY j.created_at DESC LIMIT $2""", p["id"], ctx.q_int("limit", 50, hi=500))
+    return {"jobs": [_job_out(r) for r in rows]}
+
+
+@api("GET", "/api/v1/jobs/{job_id}")
+def get_job(ctx: Ctx):
+    with ctx.tx(readonly=True) as t:
+        j, p = _load_job(t, ctx)
+        events = t.fetch("SELECT ts, event_type, status, raw_status, message FROM job_events WHERE job_id = $1 ORDER BY id", j["id"])
+        res = t.fetchone("SELECT summary, payload_hash, size_bytes, created_at FROM execution_results WHERE job_id = $1", j["id"])
+        exp = t.fetchone("SELECT id, name FROM experiments WHERE id = $1", j["experiment_id"]) if j["experiment_id"] else None
+    out = _job_out(j)
+    out.update(events=events, result=res, experiment=exp, project={"id": p["id"], "name": p["name"]})
+    return {"job": out}
+
+
+def load_result(t: Tx, job_id: uuid.UUID) -> dict | None:
+    from ..app_state import object_store
+    r = t.fetchone("SELECT * FROM execution_results WHERE job_id = $1", job_id)
+    if not r:
+        return None
+    if r["payload"] is not None:
+        return r["payload"]
+    return json.loads(object_store().get(r["storage_key"]))
+
+
+@api("GET", "/api/v1/jobs/{job_id}/result")
+def job_result(ctx: Ctx):
+    with ctx.tx(readonly=True) as t:
+        j, _ = _load_job(t, ctx)
+        payload = load_result(t, j["id"])
+    if payload is None:
+        raise ApiError(404, "no_result", "This job has no result yet" if j["status"] in ACTIVE else "This job produced no result")
+    return {"job_id": j["id"], "status": j["status"], "result": payload}
+
+
+@api("GET", "/api/v1/jobs/{job_id}/logs")
+def job_logs(ctx: Ctx):
+    after = int(ctx.query.get("after", "0") or 0)
+    with ctx.tx(readonly=True) as t:
+        j, _ = _load_job(t, ctx)
+        rows = t.fetch("SELECT id, ts, stream, line FROM execution_logs WHERE job_id = $1 AND id > $2 ORDER BY id LIMIT 2000", j["id"], after)
+    return {"logs": rows}
+
+
+@api("POST", "/api/v1/jobs/{job_id}/cancel", scope="jobs")
+def cancel_job(ctx: Ctx):
+    with ctx.tx() as t:
+        j, p = _load_job(t, ctx, "job.run")
+        if j["status"] in TERMINAL:
+            raise ApiError(409, "job_finished", f"Job already {j['status']}")
+        if j["status"] == "queued":
+            t.execute("UPDATE execution_jobs SET status = 'cancelled', cancel_requested_at = now(), finished_at = now() WHERE id = $1", j["id"])
+            _event(t, j, "cancelled", "cancelled", "Cancelled before execution started")
+        else:
+            t.execute("UPDATE execution_jobs SET cancel_requested_at = now() WHERE id = $1", j["id"])
+            _event(t, j, "cancel_requested", j["status"], "Cancellation requested; the worker will stop the sandbox")
+        audit(t, ctx, "job.cancel_requested", target_type="job", target_id=j["id"], workspace_id=p["workspace_id"])
+    return {"ok": True}
+
+
+@api("POST", "/api/v1/jobs/{job_id}/rerun", scope="jobs")
+def rerun_job(ctx: Ctx):
+    with ctx.tx(readonly=True) as t:
+        j, p = _load_job(t, ctx, "job.run")
+    spec = j["spec"]
+    body = {"kind": spec["kind"], "qsir": spec.get("circuit") if spec["kind"] in ("circuit", "algorithm") else None,
+            "source": spec.get("source"), "framework": spec.get("framework") if spec.get("framework") in
+            ("qiskit", "cirq", "pennylane", "openqasm", "python") else None, "algorithm_id": spec.get("algorithm_id"),
+            "algorithm_params": spec.get("algorithm_params") or {}, "provider_id": j["provider_id"], "backend": j["backend"],
+            "shots": j["shots"], "seed": j["seed"], "noise": spec.get("noise"),
+            "parameter_bindings": spec.get("parameter_bindings") or {}, "allow_partial": spec.get("allow_partial", False),
+            "experiment_id": str(j["experiment_id"]) if j["experiment_id"] else None, "credential_id": spec.get("credential_id")}
+    if body["kind"] == "algorithm":
+        body["kind"] = "algorithm"
+    ctx.body = JobBody.model_validate({k: v for k, v in body.items() if v is not None})
+    ctx.params["project_id"] = str(p["id"])
+    out = submit_job(ctx)
+    with ctx.tx() as t:
+        t.execute("UPDATE execution_jobs SET parent_job_id = $2 WHERE id = $1", out["job"]["id"], j["id"])
+    out["job"]["parent_job_id"] = j["id"]
+    return out
+
+
+@api("GET", "/api/v1/jobs/{job_id}/events")
+@async_handler
+async def job_events_stream(ctx: Ctx):
+    """SSE stream: emits `status`, `log` and `done` events until the job is terminal."""
+    def snapshot(after_log: int, after_evt: int):
+        with ctx.tx(readonly=True) as t:
+            j, _ = _load_job(t, ctx)
+            logs = t.fetch("SELECT id, stream, line FROM execution_logs WHERE job_id = $1 AND id > $2 ORDER BY id LIMIT 500", j["id"], after_log)
+            evts = t.fetch("SELECT id, ts, event_type, status, message FROM job_events WHERE job_id = $1 AND id > $2 ORDER BY id", j["id"], after_evt)
+            return j, logs, evts
+
+    j0, _, _ = await run_in_threadpool(snapshot, 0, 0)
+
+    async def gen():
+        last_log, last_evt, last_status = 0, 0, None
+        for _ in range(3600):  # hard cap ~30 min at 0.5 s
+            j, logs, evts = await run_in_threadpool(snapshot, last_log, last_evt)
+            for e in evts:
+                last_evt = e["id"]
+                yield f"event: job_event\ndata: {json.dumps(e, default=str)}\n\n"
+            for ln in logs:
+                last_log = ln["id"]
+                yield f"event: log\ndata: {json.dumps(ln, default=str)}\n\n"
+            if j["status"] != last_status:
+                last_status = j["status"]
+                yield f"event: status\ndata: {json.dumps({'status': j['status'], 'runtime_ms': j['runtime_ms']})}\n\n"
+            if j["status"] in TERMINAL:
+                yield f"event: done\ndata: {json.dumps({'status': j['status']})}\n\n"
+                return
+            yield ": keepalive\n\n"
+            await asyncio.sleep(0.5)
+
+    _ = j0
+    return StreamingResponse(gen(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@api("GET", "/api/v1/jobs/{job_id}/export")
+def export_job(ctx: Ctx):
+    fmt = ctx.query.get("format", "json")
+    with ctx.tx() as t:
+        j, p = _load_job(t, ctx)
+        if "export" not in p["my_permissions"]:
+            raise forbidden("Your role does not allow exports")
+        payload = load_result(t, j["id"])
+        logs = t.fetch("SELECT ts, stream, line FROM execution_logs WHERE job_id = $1 ORDER BY id", j["id"])
+        exp = t.fetchone("SELECT * FROM experiments WHERE id = $1", j["experiment_id"]) if j["experiment_id"] else None
+        audit(t, ctx, "export.job", target_type="job", target_id=j["id"], workspace_id=p["workspace_id"], details={"format": fmt})
+    name = f"qstudio-job-{str(j['id'])[:8]}"
+    if fmt == "logs":
+        text = "\n".join(f"{l['ts'].isoformat()} [{l['stream']}] {l['line']}" for l in logs) + "\n"
+        return Response(text, media_type="text/plain; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{name}.log"'})
+    if payload is None:
+        raise ApiError(404, "no_result", "This job has no result to export")
+    r = payload.get("result") or {}
+    if fmt == "json":
+        doc = {"job": _job_out(j), "experiment": exp, "result": payload,
+               "provenance": {"exported_by": str(ctx.user_id), "theme_version": "1.0.0",
+                              "note": "Counts are sampled statistics; state data is simulator-only."}}
+        return Response(json.dumps(doc, default=str, indent=2), media_type="application/json",
+                        headers={"Content-Disposition": f'attachment; filename="{name}.json"'})
+    if fmt == "csv":
+        if not r.get("counts"):
+            raise ApiError(404, "no_counts", "This result has no measurement counts")
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        total = sum(r["counts"].values())
+        w.writerow(["bitstring", "count", "frequency", "exact_probability"])
+        for k, v in sorted(r["counts"].items()):
+            w.writerow([k, v, v / total, (r.get("probabilities") or {}).get(k, "")])
+        buf.write(f"# shots={total}; seed={r.get('seed')}; bit order: classical bit 0 is the right-most character\n")
+        return Response(buf.getvalue(), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{name}-counts.csv"'})
+    if fmt == "statevector_csv":
+        if not r.get("statevector"):
+            raise ApiError(404, "no_state", "No statevector is available for this job")
+        n = r["num_qubits"]
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["index", "basis", "re", "im", "probability"])
+        for i, (re_, im) in enumerate(r["statevector"]):
+            w.writerow([i, format(i, f"0{n}b"), re_, im, re_ * re_ + im * im])
+        return Response(buf.getvalue(), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{name}-statevector.csv"'})
+    if fmt == "pdf":
+        from ..services.render import report_pdf
+        data = report_pdf(j, payload, p, exp, logs)
+        return Response(data, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{name}-report.pdf"'})
+    raise ApiError(400, "invalid_format", "format must be json, csv, statevector_csv, logs or pdf")
+
+
+# ---------------------------------------------------------------- experiments
+@api("GET", "/api/v1/projects/{project_id}/experiments")
+def list_experiments(ctx: Ctx):
+    with ctx.tx(readonly=True) as t:
+        p = require_project(t, ctx.user_id, ctx.uuid_param("project_id"))
+        rows = t.fetch("""SELECT e.*, u.display_name AS author,
+                                 (SELECT count(*) FROM execution_jobs j WHERE j.experiment_id = e.id) AS job_count,
+                                 (SELECT j.status FROM execution_jobs j WHERE j.experiment_id = e.id ORDER BY j.created_at DESC LIMIT 1) AS last_status,
+                                 (SELECT max(j.created_at) FROM execution_jobs j WHERE j.experiment_id = e.id) AS last_run_at
+                          FROM experiments e JOIN users u ON u.id = e.created_by WHERE e.project_id = $1
+                          ORDER BY e.updated_at DESC""", p["id"])
+    return {"experiments": rows}
+
+
+@api("POST", "/api/v1/projects/{project_id}/experiments", body=ExperimentBody)
+def create_experiment(ctx: Ctx):
+    b: ExperimentBody = ctx.body
+    with ctx.tx() as t:
+        p = require_project(t, ctx.user_id, ctx.uuid_param("project_id"), "project.edit")
+        eid = t.fetchval("""INSERT INTO experiments (project_id, workspace_id, name, description, tags, parent_experiment_id, created_by)
+                            VALUES ($1,$2,$3,$4,$5,$6::uuid,$7) RETURNING id""", p["id"], p["workspace_id"], b.name, b.description,
+                         b.tags, b.parent_experiment_id, ctx.user_id)
+        activity(t, p, ctx.user_id, "experiment.created", {"name": b.name})
+    return {"id": eid}
+
+
+@api("GET", "/api/v1/experiments/{experiment_id}")
+def get_experiment(ctx: Ctx):
+    with ctx.tx(readonly=True) as t:
+        e = t.fetchone("SELECT * FROM experiments WHERE id = $1", ctx.uuid_param("experiment_id"))
+        if not e:
+            raise not_found("Experiment")
+        require_project(t, ctx.user_id, e["project_id"])
+        jobs = t.fetch("""SELECT j.*, r.summary AS result_summary FROM execution_jobs j LEFT JOIN execution_results r ON r.job_id = j.id
+                          WHERE j.experiment_id = $1 ORDER BY j.created_at DESC""", e["id"])
+    return {"experiment": e, "jobs": [_job_out(j) for j in jobs]}
+
+
+class ExperimentPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=10000)
+    tags: list[str] | None = None
+
+
+@api("PATCH", "/api/v1/experiments/{experiment_id}", body=ExperimentPatch)
+def update_experiment(ctx: Ctx):
+    with ctx.tx() as t:
+        e = t.fetchone("SELECT * FROM experiments WHERE id = $1", ctx.uuid_param("experiment_id"))
+        if not e:
+            raise not_found("Experiment")
+        require_project(t, ctx.user_id, e["project_id"], "project.edit")
+        for k, v in ctx.body.model_dump(exclude_unset=True).items():
+            t.execute(f"UPDATE experiments SET {k} = $2 WHERE id = $1", e["id"], v)
+    return {"ok": True}
+
+
+def _distance(a: dict[str, float], b: dict[str, float]) -> dict[str, float]:
+    keys = set(a) | set(b)
+    tvd = 0.5 * sum(abs(a.get(k, 0) - b.get(k, 0)) for k in keys)
+    bc = sum((a.get(k, 0) * b.get(k, 0)) ** 0.5 for k in keys)
+    return {"total_variation_distance": tvd, "hellinger_fidelity": bc * bc}
+
+
+@api("GET", "/api/v1/compare")
+def compare_jobs(ctx: Ctx):
+    ids = [x for x in (ctx.query.get("jobs") or "").split(",") if x][:6]
+    if len(ids) < 2:
+        raise ApiError(422, "need_two", "Select at least two jobs to compare")
+    out = []
+    with ctx.tx(readonly=True) as t:
+        for jid in ids:
+            ctx.params["job_id"] = jid
+            j, _ = _load_job(t, ctx)
+            payload = load_result(t, j["id"]) or {}
+            r = payload.get("result") or {}
+            counts = r.get("counts") or {}
+            total = sum(counts.values()) or 0
+            dist = {k: v / total for k, v in counts.items()} if total else (r.get("probabilities") or {})
+            out.append({"job_id": j["id"], "status": j["status"], "backend": j["backend"], "shots": j["shots"],
+                        "seed": r.get("seed"), "noise": r.get("noise"), "runtime_ms": j["runtime_ms"],
+                        "metrics": r.get("metrics"), "distribution": dist, "circuit_hash": j["circuit_hash"],
+                        "distribution_source": "counts" if total else "exact probabilities"})
+    pairs = []
+    for i in range(len(out)):
+        for k in range(i + 1, len(out)):
+            if out[i]["distribution"] and out[k]["distribution"]:
+                pairs.append({"a": out[i]["job_id"], "b": out[k]["job_id"],
+                              **_distance(out[i]["distribution"], out[k]["distribution"]),
+                              "same_circuit": out[i]["circuit_hash"] == out[k]["circuit_hash"]})
+    return {"jobs": out, "pairs": pairs,
+            "methodology": "Distances are computed between empirical distributions (counts/shots) or exact probabilities. "
+                           "Comparisons across different circuits are flagged and should not be ranked."}
