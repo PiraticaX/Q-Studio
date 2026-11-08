@@ -202,3 +202,27 @@ def my_audit(ctx: Ctx):
 
 
 _ = Json
+
+
+class ContactBody(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    email: str = Field(min_length=3, max_length=320)
+    organisation: str = Field(default="", max_length=200)
+    message: str = Field(min_length=1, max_length=5000)
+
+
+@api("POST", "/api/v1/contact", auth="none", body=ContactBody, rate="auth", csrf=False)
+def contact(ctx: Ctx):
+    import os
+    from .auth import _email
+    from ..services import email as mail
+    try:
+        sender = _email(ctx.body.email)
+    except ValueError:
+        raise ApiError(422, "invalid_email", "Enter a valid email address")
+    to = os.environ.get("QSTUDIO_CONTACT_EMAIL", "")
+    if not to and ctx.settings.is_production:
+        raise ApiError(503, "contact_not_configured", "The contact form is not configured; email the QIRIS team directly.")
+    mail.send(ctx.settings, to or "contact@localhost", f"Q-Studio contact: {ctx.body.name}",
+              f"From {ctx.body.name} <{sender}> ({ctx.body.organisation or 'no organisation'}):\n\n{ctx.body.message}", kind="contact")
+    return {"ok": True}

@@ -373,8 +373,8 @@ def layers(c: Circuit) -> list[list[str]]:
     out: list[list[str]] = []
     for op in c.operations:
         qs = op.qubits or list(range(c.num_qubits))
-        lo, hi = min(qs), max(qs)
-        span = range(lo, hi + 1)  # controls draw a vertical line: reserve the span
+        lo, hi = min(qs), (c.num_qubits - 1 if op.gate == "measure" else max(qs))
+        span = range(lo, hi + 1)  # controls / measurement wires draw vertical lines: reserve the span
         cbits = op.clbits + (op.condition.clbits if op.condition else [])
         d = max([level[q] for q in span] + [clevel[b] for b in cbits])
         for q in span:
