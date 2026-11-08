@@ -1,0 +1,7 @@
+# Copy to terraform.tfvars (not committed) and fill in your values.
+region           = "ap-south-1"
+domain_name      = "studio-staging.example.com"    # host name users will open
+hosted_zone_name = "example.com"                       # existing Route 53 public hosted zone
+email_from       = "Q-Studio <no-reply@example.com>"   # SES-verified sender
+smtp_host        = ""                                  # e.g. email-smtp.ap-south-1.amazonaws.com once SES is set up
+alarm_email      = "ops@example.com"

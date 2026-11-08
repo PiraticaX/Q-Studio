@@ -1,0 +1,6 @@
+# Copy to backend.hcl and use: terraform init -backend-config=backend.hcl
+bucket         = "<prefix>-tfstate-<account-id>"   # output of bootstrap-state
+key            = "qstudio/staging/terraform.tfstate"
+region         = "ap-south-1"
+dynamodb_table = "<prefix>-tflock"
+encrypt        = true
