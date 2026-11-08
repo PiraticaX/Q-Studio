@@ -37,7 +37,7 @@ def test_full_acceptance_journey(stack, browser):
 
     # 1–2: website with official branding
     pg.goto(base + "/")
-    assert pg.locator("img[alt='QIRIS logo']").first.is_visible()
+    pg.locator("img[alt='QIRIS logo']").first.wait_for()
     shot("01-landing")
     # 3: register
     email = f"e2e-{int(time.time() * 1000)}@example.com"

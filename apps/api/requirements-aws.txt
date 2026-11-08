@@ -1,0 +1,3 @@
+# Production extras for AWS (S3 object storage, Braket adapter). NOT installed in the build environment
+# used to develop this release — versions must be verified when the image is first built (see BUILD_STATUS.md).
+boto3==1.38.0

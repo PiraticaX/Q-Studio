@@ -35,7 +35,7 @@ def stack(tmp_path_factory):
     pw = {r: given.get(r) or secrets.token_hex(12) for r in ("owner", "app", "worker")}
     dbname = f"qstudio_test_{secrets.token_hex(4)}"
     c = Connection(admin)
-    for role, extra in (("owner", ""), ("app", "NOBYPASSRLS"), ("worker", "BYPASSRLS")):
+    for role, extra in (("owner", ""), ("app", "NOBYPASSRLS"), ("worker", "NOBYPASSRLS")):
         name = f"qstudio_{role}"
         _, rows, _ = c.execute("SELECT 1 FROM pg_roles WHERE rolname = $1", [name])
         if not rows:

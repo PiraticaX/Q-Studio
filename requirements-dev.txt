@@ -1,0 +1,7 @@
+-r apps/api/requirements.txt
+pytest==9.1.1
+playwright==1.63.0
+mypy==2.3.1
+# Not available in the build sandbox for this release (pins to verify in CI):
+ruff==0.12.4
+pip-audit==2.9.0

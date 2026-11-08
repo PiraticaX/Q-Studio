@@ -1,0 +1,68 @@
+# Local full stack: PostgreSQL 16, one-shot database init + migrations, API, worker and web.
+#   cp .env.example .env   (set QSTUDIO_SECRET_KEY)
+#   docker compose up --build
+#   open http://localhost:8080
+name: qstudio
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:-postgres}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    ports: ["5432:5432"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres"], interval: 3s, retries: 20 }
+
+  db-init:
+    image: postgres:16-alpine
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      PGPASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:-postgres}
+    volumes: [./database:/database:ro]
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        psql -h db -U postgres -tAc "SELECT 1 FROM pg_roles WHERE rolname='qstudio_owner'" | grep -q 1 ||
+        psql -h db -U postgres -v ON_ERROR_STOP=1 -v owner_pw="'${QSTUDIO_DB_OWNER_PASSWORD:-owner_dev_pw}'"
+        -v app_pw="'${QSTUDIO_DB_APP_PASSWORD:-app_dev_pw}'" -v worker_pw="'${QSTUDIO_DB_WORKER_PASSWORD:-worker_dev_pw}'"
+        -f /database/bootstrap/create_roles_and_database.sql
+
+  migrate:
+    build: { context: ., dockerfile: infrastructure/docker/api.Dockerfile, target: api }
+    depends_on: { db-init: { condition: service_completed_successfully } }
+    environment:
+      MIGRATION_DATABASE_URL: postgresql://qstudio_owner:${QSTUDIO_DB_OWNER_PASSWORD:-owner_dev_pw}@db:5432/qstudio?sslmode=disable
+    command: ["python", "-m", "qstudio_api.db.migrate", "up"]
+
+  api:
+    build: { context: ., dockerfile: infrastructure/docker/api.Dockerfile, target: api }
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    env_file: [{ path: .env, required: false }]
+    environment:
+      DATABASE_URL: postgresql://qstudio_app:${QSTUDIO_DB_APP_PASSWORD:-app_dev_pw}@db:5432/qstudio?sslmode=disable
+      QSTUDIO_PUBLIC_URL: http://localhost:8080
+      QSTUDIO_TRUST_PROXY: "true"
+      QSTUDIO_STORAGE_DIR: /app/var/objects
+      QSTUDIO_OUTBOX_DIR: /app/var/outbox
+    volumes: [objects:/app/var]
+
+  worker:
+    build: { context: ., dockerfile: infrastructure/docker/worker.Dockerfile }
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    env_file: [{ path: .env, required: false }]
+    environment:
+      WORKER_DATABASE_URL: postgresql://qstudio_worker:${QSTUDIO_DB_WORKER_PASSWORD:-worker_dev_pw}@db:5432/qstudio?sslmode=disable
+      DATABASE_URL: postgresql://qstudio_worker:${QSTUDIO_DB_WORKER_PASSWORD:-worker_dev_pw}@db:5432/qstudio?sslmode=disable
+      QSTUDIO_STORAGE_DIR: /app/var/objects
+    volumes: [objects:/app/var]
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID, CHOWN, KILL, DAC_OVERRIDE, FOWNER]
+    security_opt: ["no-new-privileges:true"]
+
+  web:
+    build: { context: ., dockerfile: infrastructure/docker/web.Dockerfile }
+    depends_on: [api]
+    ports: ["8080:8080"]
+
+volumes:
+  pgdata: {}
+  objects: {}

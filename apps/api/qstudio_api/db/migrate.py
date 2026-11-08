@@ -104,8 +104,8 @@ def verify(dsn: str) -> bool:
         _, roles, _ = c.execute("SELECT rolname, rolbypassrls, rolsuper FROM pg_roles WHERE rolname LIKE 'qstudio_%'")
         for r in roles:
             print(f"role {r[0]:16s} bypassrls={r[1]} superuser={r[2]}")
-            if r[0] == "qstudio_app" and (r[1] or r[2]):
-                print("FAIL  qstudio_app must not bypass RLS")
+            if r[0] in ("qstudio_app", "qstudio_worker") and (r[1] or r[2]):
+                print(f"FAIL  {r[0]} must not bypass RLS (worker access is granted by policies, migration 0007)")
                 ok = False
         print("OK" if ok else "VERIFY FAILED")
         return ok

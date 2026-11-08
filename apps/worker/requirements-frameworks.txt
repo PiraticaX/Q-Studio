@@ -1,0 +1,9 @@
+# Optional SDKs for *native* execution of user programs and IBM hardware submission.
+# The static (QSIR) execution path does not need them. These pins were NOT installable in the
+# development sandbox for this release; verify/update and run tests/api/test_projects_jobs.py with
+# the SDKs present before relying on native mode (see BUILD_STATUS.md).
+qiskit==1.4.2
+qiskit-aer==0.17.0
+qiskit-ibm-runtime==0.38.0
+pennylane==0.41.1
+cirq-core==1.5.0
