@@ -45,7 +45,7 @@ function useOrbit(initial = { yaw: -0.65, pitch: 0.38, zoom: 1 }) {
 
 function circlePath(project: any, size: number, f: (t: number) => V3, n = 96) {
   const pts = Array.from({ length: n + 1 }, (_, i) => project(f((i / n) * 2 * Math.PI), size));
-  const front = [], back = [];
+  const front: string[] = [], back: string[] = [];
   for (let i = 0; i < n; i++) { const a = pts[i], b = pts[i + 1]; (((a.depth + b.depth) / 2) <= 0 ? front : back).push(`M${a.x},${a.y}L${b.x},${b.y}`); }
   return { front: front.join(""), back: back.join("") };
 }

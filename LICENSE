@@ -1,0 +1,12 @@
+Copyright (c) 2026 Aion-IA Quantum Research Company. All rights reserved.
+
+Q-Studio by QIRIS is proprietary software of Aion-IA Quantum Research Company
+(QIRIS Quantum Sensing and Communication Division, www.aion-ia.in).
+
+No licence is granted to use, copy, modify, distribute or sublicense this software
+or the QIRIS name and logo without prior written permission from Aion-IA.
+
+Third-party components remain under their own licences (see apps/api/requirements.txt,
+apps/web/package.json and their respective packages).
+
+[Placeholder — replace with the licence text approved by Aion-IA legal counsel.]

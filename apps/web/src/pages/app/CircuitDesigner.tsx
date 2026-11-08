@@ -114,7 +114,7 @@ export function CircuitDesigner({ circuitId }: { circuitId: string }) {
   if (!c) return null;
   const dirty = validation?.content_hash && savedHash && validation.content_hash !== savedHash;
   const params = Object.keys(c.parameters || {});
-  const symbols = Array.from(new Set(c.ops.flatMap((o) => (o.params || []).flatMap(freeSymbols))));
+  const symbols = Array.from(new Set<string>(c.ops.flatMap((o) => (o.params || []).flatMap(freeSymbols))));
   const unbound = symbols.filter((s) => !(s in (c.parameters || {})));
 
   return <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>

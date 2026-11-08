@@ -132,7 +132,7 @@ export function Compare() {
       {data.jobs.length === 2 && <Panel title="Outcome distributions (matched axes)"><BarChart name="comparison" primaryLabel={`run ${String(data.jobs[0].job_id).slice(0, 8)}`} secondaryLabel={`run ${String(data.jobs[1].job_id).slice(0, 8)}`}
         data={Array.from(new Set([...Object.keys(data.jobs[0].distribution), ...Object.keys(data.jobs[1].distribution)])).sort().slice(0, 64).map((k) => ({ label: k, value: data.jobs[0].distribution[k] || 0, secondary: data.jobs[1].distribution[k] || 0 }))} yLabel="Probability" /></Panel>}
       {data.jobs.length > 2 && <Panel title="Outcome distributions"><LineChart name="comparison" xLabel="Outcome index" yLabel="Probability"
-        series={data.jobs.map((j: any, i: number) => { const keys = Array.from(new Set(data.jobs.flatMap((x: any) => Object.keys(x.distribution)))).sort();
+        series={data.jobs.map((j: any, i: number) => { const keys = Array.from(new Set<string>(data.jobs.flatMap((x: any) => Object.keys(x.distribution)))).sort();
           return { name: String(j.job_id).slice(0, 8), primary: i === 0, points: keys.map((k, xi) => ({ x: xi, y: j.distribution[k] || 0 })) }; })} /></Panel>}
     </div>}</div>;
 }
