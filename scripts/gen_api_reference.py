@@ -48,7 +48,7 @@ def main() -> None:
            "Base URL: `https://<your-domain>` (local: `http://127.0.0.1:8000`). All endpoints return JSON.", "",
            "## Conventions", "",
            "* **Authentication** — browser sessions use the HttpOnly `qs_session` cookie; automation uses "
-           "`Authorization: Bearer qs_<key>` API keys (scoped: `read`, `write`, `jobs`, or `*`).",
+           "`Authorization: Bearer qsk_<key>` API keys (scoped: `read`, `write`, `jobs`, or `*`).",
            "* **CSRF** — state-changing requests authenticated by session cookie must send `X-CSRF-Token` equal to the "
            "`csrf_token` returned by login/register/session. API-key requests are exempt.",
            "* **Errors** — `{\"error\": {\"code\", \"message\", \"details\", \"diagnostic_id\"}}`; HTTP 401 unauthenticated, "
@@ -59,7 +59,7 @@ def main() -> None:
            "* Every response carries `X-Request-Id`; quote it (or `diagnostic_id`) when reporting problems.", "",
            "## Worked example (API key)", "",
            "```bash",
-           "export QS=https://<your-domain>  QS_KEY=qs_<created in Settings → API keys>",
+           "export QS=https://<your-domain>  QS_KEY=qsk_<created in Settings → API keys>",
            "# 1. convert Qiskit source to QSIR (fidelity label + diagnostics in the response)",
            "curl -sS -H \"Authorization: Bearer $QS_KEY\" -H 'Content-Type: application/json' \\",
            "  -d '{\"source\": \"from qiskit import QuantumCircuit\\nqc = QuantumCircuit(2, 2)\\nqc.h(0)\\nqc.cx(0, 1)\\nqc.measure([0, 1], [0, 1])\"}' \\",

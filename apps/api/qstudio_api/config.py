@@ -64,13 +64,23 @@ class Settings:
 
     @property
     def is_production(self) -> bool:
-        return self.env == "production"
+        """Hardened mode: any deployed environment (staging and production)."""
+        return self.env in ("production", "staging")
+
+    @property
+    def dev_tools_enabled(self) -> bool:
+        """Development conveniences (e-mail outbox endpoint, insecure default key) are available only
+        in development mode *and* when the public URL is a loopback address, so a misconfigured
+        internet-facing deployment can never expose verification or reset tokens."""
+        from urllib.parse import urlparse
+        host = (urlparse(self.public_url).hostname or "").lower()
+        return self.env in ("development", "test") and host in ("localhost", "127.0.0.1", "::1")
 
     @property
     def secret_key(self) -> bytes:
         if not self.secret_key_b64:
-            if self.is_production:
-                raise RuntimeError("QSTUDIO_SECRET_KEY must be set in production")
+            if not self.dev_tools_enabled:
+                raise RuntimeError("QSTUDIO_SECRET_KEY must be set outside local development")
             return b"dev-only-insecure-key-32-bytes!!"
         key = base64.b64decode(self.secret_key_b64)
         if len(key) != 32:

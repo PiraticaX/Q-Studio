@@ -24,7 +24,7 @@ locals {
   image = { for k, r in aws_ecr_repository.this : k => "${r.repository_url}:${var.image_tag}" }
 
   common_env = [
-    { name = "QSTUDIO_ENV", value = var.environment == "dev" ? "development" : "production" },
+    { name = "QSTUDIO_ENV", value = var.environment == "production" ? "production" : "staging" },
     { name = "QSTUDIO_PUBLIC_URL", value = "https://${local.fqdn}" },
     { name = "QSTUDIO_COOKIE_SECURE", value = "true" },
     { name = "QSTUDIO_TRUST_PROXY", value = "true" },

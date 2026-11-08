@@ -228,7 +228,7 @@ def session_info(ctx: Ctx):
     s = ctx.settings
     features = {"google_oauth": s.google_enabled, "copilot": s.copilot_enabled,
                 "email_verification": s.email_verification_required, "environment": s.env,
-                "dev_outbox": not s.is_production and s.email_backend == "console"}
+                "dev_outbox": s.dev_tools_enabled and s.email_backend == "console"}
     if ctx.user is None:
         return {"user": None, "features": features}
     with ctx.tx(readonly=True) as t:
@@ -442,7 +442,7 @@ def google_callback(ctx: Ctx):
 
 @api("GET", "/api/v1/dev/outbox", auth="none")
 def dev_outbox(ctx: Ctx):
-    if ctx.settings.is_production or ctx.settings.email_backend != "console":
+    if not ctx.settings.dev_tools_enabled or ctx.settings.email_backend != "console":
         raise ApiError(404, "not_found", "Not found")
     return {"messages": mail.read_outbox(ctx.settings, ctx.query.get("to"))}
 

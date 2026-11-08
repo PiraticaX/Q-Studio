@@ -147,7 +147,7 @@ terraform apply -var-file=terraform.tfvars -var="image_tag=$IMAGE_TAG"
 terraform output
 ```
 
-The services start, but the API stays unhealthy until the database is bootstrapped and migrated (§21–§22). That is expected.
+The services are created, but the API stays unhealthy until three things are done: the database is bootstrapped (§21), the database is migrated (§22), and email is configured (§27). That is expected. Every AWS environment runs in hardened mode (`QSTUDIO_ENV=staging`, or `production` for prod). In that mode the API refuses to start without SMTP settings, secure cookies and a real secret key. Development conveniences, such as the e-mail outbox endpoint, are never available on a deployed URL.
 
 ## 15. Network layout
 
@@ -293,7 +293,7 @@ The bucket is `qstudio-<env>-objects-<account-id>` (`terraform output objects_bu
 3. Create SMTP credentials in SES → SMTP settings, and store them in `qstudio-<env>/smtp` (§19).
 4. Set `smtp_host = "email-smtp.<region>.amazonaws.com"` and `email_from = "Q-Studio <no-reply@<your-domain>>"` in `terraform.tfvars`, then `terraform apply`. The API switches to `QSTUDIO_EMAIL_BACKEND=smtp` automatically when `smtp_host` is set.
 
-Until this is done, emails in AWS go to the console backend and are **not delivered**. Users cannot verify their addresses then, so complete it before inviting users.
+Until this is done the API exits at start-up with `Configure QSTUDIO_EMAIL_BACKEND=smtp in production`. That is by design: without email delivery users could not verify their addresses or reset passwords. Do this step before §24.
 
 ## 28. Google sign-in (optional)
 
@@ -417,7 +417,8 @@ For staging and prod, set `db_deletion_protection = false` first. The final RDS 
 | API unhealthy, logs show `password authentication failed` | §21 not run, or the role passwords changed; re-run the bootstrap task |
 | API unhealthy, `relation … does not exist` | Migrations not applied (§22) |
 | `no pg_hba.conf entry … SSL off` | The DSN lacks `sslmode=require` |
-| Verification emails never arrive | SES not configured or still in sandbox (§27) |
+| API exits with `Configure QSTUDIO_EMAIL_BACKEND=smtp` | `smtp_host` not set in `terraform.tfvars` (§27) |
+| Verification emails never arrive | SES identity not verified, still in the SES sandbox, or wrong SMTP credentials (§27) |
 | 403 `csrf_failed` behind a proxy | Missing `X-CSRF-Token`, or the cookie was dropped because the site is not on HTTPS |
 | Jobs stay `queued` | Worker service not running, or worker cannot reach RDS (check its security group) |
 
