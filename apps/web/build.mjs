@@ -19,7 +19,7 @@ const options = {
   entryPoints: [resolve(here, "src/main.tsx")], bundle: true, outdir: resolve(dist, "assets"), entryNames: watch ? "app" : "app-[hash]",
   assetNames: "[name]-[hash]", format: "esm", splitting: false, minify: !watch, sourcemap: watch ? "inline" : "linked", target: ["es2022"],
   jsx: "automatic", loader: { ".woff2": "file", ".woff": "file", ".ttf": "file", ".svg": "file", ".png": "file" },
-  define: { "process.env.NODE_ENV": JSON.stringify(watch ? "development" : "production") }, nodePaths, metafile: true, logLevel: "info",
+  define: { "process.env.NODE_ENV": JSON.stringify(watch ? "development" : "production") }, nodePaths, metafile: true, logLevel: "warning",
   legalComments: "linked",
 };
 

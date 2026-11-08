@@ -150,7 +150,7 @@ export function CircuitDesigner({ circuitId }: { circuitId: string }) {
           <div className="meta">Click a gate, then click a wire cell. Drag gates onto the canvas or drag placed gates to move them. <Kbd>Del</Kbd> removes, arrows move, <Kbd>Esc</Kbd> cancels.</div>
         </div></aside>
       <section className="canvas-wrap" onClick={() => !tool && setSelected(null)}>
-        {pending && <div className="notice info" style={{ margin: 12 }}>Placing <b>{pending.gate.toUpperCase()}</b>: selected {pending.qubits.map((q, i) => `${i < (CONTROLS[pending.gate] || 0) ? "control" : "target"} q${q}`).join(", ")} — click the {pending.qubits.length < (CONTROLS[pending.gate] || 0) ? "next control" : "target"} qubit. <Kbd>Esc</Kbd> cancels.</div>}
+        {pending && <div className="notice info" role="status" style={{ position: "absolute", right: 12, bottom: 12, zIndex: 4, maxWidth: 520 }}>Placing <b>{pending.gate.toUpperCase()}</b>: selected {pending.qubits.map((q, i) => `${i < (CONTROLS[pending.gate] || 0) ? "control" : "target"} q${q}`).join(", ")} — click the {pending.qubits.length < (CONTROLS[pending.gate] || 0) ? "next control" : "target"} qubit. <Kbd>Esc</Kbd> cancels.</div>}
         <div style={{ padding: 16 }} onClick={(e) => e.stopPropagation()}>
           <CircuitView c={c} interactive selected={selected} pending={pending}
             onCell={(col, q) => { if (tool) place(tool, pending?.col ?? col, q); else setSelected(null); }}

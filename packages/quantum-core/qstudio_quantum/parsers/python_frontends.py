@@ -556,6 +556,14 @@ class CirqFrontEnd(_Base):
             ops = self.ops_from(node)
             if ops is not None:
                 return Obj("ops", {"items": ops})
+        if (isinstance(node, ast.BinOp) and isinstance(node.op, ast.Pow) and isinstance(node.left, ast.Call)
+                and self._gate_from(node.left.func) is not None):
+            # Operation raised to a power, e.g. cirq.Z(q) ** 0.25 ≡ (cirq.Z ** 0.25)(q)
+            synthetic = ast.Call(func=ast.BinOp(left=node.left.func, op=ast.Pow(), right=node.right),
+                                 args=node.left.args, keywords=[], lineno=node.lineno)
+            ops = self.ops_from(synthetic)
+            if ops is not None:
+                return Obj("ops", {"items": ops})
         if isinstance(node, ast.ListComp) and len(node.generators) == 1 and not node.generators[0].ifs:
             gen = node.generators[0]
             seq = self.eval_value(gen.iter)
