@@ -18,16 +18,21 @@ The development sandbox had **no network access for package installation**. Cons
 | Monaco Editor | Not used | Not installable. `CodeEditor` component (highlight.js) with diagnostics, find/replace (regex), completion, comment toggling, auto-indent, undo/redo. Props are shaped for a Monaco adapter. |
 | Three.js / Plotly | Not used | Not installable. D3 (installed) for 2-D charts; custom SVG 3-D projection for Bloch sphere, Q-sphere and 3-D plots. |
 | Qiskit / PennyLane / Cirq SDKs | Not installed | Native Q-Studio simulator executes QSIR. Framework code is converted by **static AST parsing** (no SDK needed). "Run natively" executes user Python in the sandbox and reports `sdk_not_installed` when the SDK is absent. |
-| Terraform CLI | Not installed | Terraform code written but **`terraform validate` was not run**. |
-| Docker daemon | Not running | Dockerfiles and docker-compose written but **images were not built here**. |
+| Terraform CLI | Not installed | Terraform code written (modules `network`, `platform`; envs `dev`/`staging`/`prod`; `bootstrap-state`). Only a static cross-reference check was run (every `var.`, `local.`, resource and data reference resolves; braces balance). **`terraform fmt`, `validate`, `plan` and `apply` were not run.** CI runs `fmt -check` + `validate`. |
+| Docker daemon | Not running | Dockerfiles and docker-compose written but **images were not built and compose was not started here**. The compose bootstrap SQL was executed directly against PostgreSQL. |
 | boto3 | Not installed | S3 store and Braket adapter written against the boto3 API; **unexecuted**. |
 
 ## Verified in this build
 
 * PostgreSQL 16: migrations 0001–0007 applied with the custom driver; `migrate verify` passes (RLS on all tenant tables, no role bypasses RLS).
+* Database bootstrap verified on scratch databases both ways: `database/bootstrap/create_roles_and_database.sql` via `psql` (including a password containing a quote), and the RDS-style `python -m qstudio_api.db.bootstrap` followed by `migrate up` + `verify`.
+* Demo seeder (`database/seeds/seed_demo.py`) run twice against the live API + worker: four projects created through the public API, every job `succeeded`, second run idempotent.
 * API (uvicorn) + worker running against PostgreSQL; full journey exercised over HTTP and in Chromium.
-* Automated tests: **107 passing** (`pytest tests`): 70 quantum-core (scientific reference vectors, conversions, algorithms), 27 API integration (auth, CSRF, MFA, API keys, tenant isolation at API and database level, RBAC, projects, files, versions, jobs, sandbox, exports/imports, billing, provider secrets), 8 sandbox unit tests, 1 browser acceptance journey (spec §18 steps 1–21).
+* Automated tests: **111 passing, 0 failing** (`pytest tests`, 32 s, final run 2026-11-08): 70 quantum-core (scientific reference vectors, conversions, algorithms), 32 API (28 integration against live API + PostgreSQL — auth, CSRF, MFA, API keys, tenant isolation at API and database level, RBAC, projects, files, versions, jobs, sandbox, exports/imports, billing, provider secrets — plus 4 configuration-hardening tests), 8 sandbox unit tests, 1 browser acceptance journey in Chromium (spec §18 steps 1–21, screenshots in `test-results/e2e`).
+* Mermaid diagrams in ARCHITECTURE.md rendered successfully with `mmdc` (syntax verified).
+* API_REFERENCE.md generated from the live route registry (130 endpoints).
 * Web bundle builds with esbuild; UI checked visually in dark and light themes.
+* TypeScript typecheck: **not clean in this environment** because `@types/react` is not installed (all remaining errors are missing JSX/React typings). Genuine inference errors found by `tsc` were fixed. Run `npm install && npm run typecheck` once network installs are available.
 
 ## Implemented features (summary)
 
@@ -54,8 +59,20 @@ See README.md → "Capabilities" for the full list. Highlights: registration wit
 * Parquet/NPZ exports; Monaco/Three.js/Plotly adoption once installable.
 * Redis-backed distributed rate limiting (current limiter is per process; AWS WAF provides the global rate rule).
 
+## Changes in the final hardening pass
+
+* Development-only conveniences (e-mail outbox endpoint, insecure default secret key) now require `QSTUDIO_ENV=development|test` **and** a loopback `QSTUDIO_PUBLIC_URL`; `staging` is hardened like `production`. All AWS environments run hardened, so SMTP must be configured before the API starts there (AWS_DEPLOYMENT.md §27).
+* Bootstrap SQL quotes passwords with `:'var'`; docker-compose publishes PostgreSQL on loopback only.
+* WAF gains the AWS IP-reputation rule group; staging enables VPC flow logs; optional `provider_assume_role_arns` for Amazon Braket roles.
+
+## Known risks to review before production
+
+* **Sandbox strength.** The native-code sandbox (rlimits, uid drop, scrubbed env, audit hook) is defence-in-depth, not a hard isolation boundary; Fargate allows no seccomp/namespaces. Before opening "Run natively" to untrusted public users, move native execution to a micro-VM/gVisor tier (SECURITY.md §6). QSIR simulation does not execute user code.
+* **Secret-key rotation** has no tooling yet; losing `QSTUDIO_SECRET_KEY` makes stored provider credentials and MFA secrets unreadable.
+* **Generated framework code** has been round-tripped through Q-Studio's own parsers only, never executed with the real SDKs.
+
 ## How to resume
 
 1. `source scripts/dev-env.sh` (loads `.env`, sets `PYTHONPATH`).
-2. `make test` (unit) / `make test-integration` (needs `TEST_ADMIN_DATABASE_URL`).
+2. `make test` (unit) / `make test-all` (needs `TEST_ADMIN_DATABASE_URL`).
 3. Pick an item from the lists above; keep `BUILD_STATUS.md` and the docs in sync.
