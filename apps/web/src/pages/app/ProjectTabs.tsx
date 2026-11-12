@@ -3,7 +3,7 @@ import React, { useMemo, useState } from "react";
 import { LuPlus, LuDownload, LuGitBranch, LuRotateCcw, LuTrash2, LuSave, LuUserPlus, LuMessageSquare, LuWaypoints, LuChartLine, LuDatabase, LuUpload } from "react-icons/lu";
 import { del, download, get, patch, post, put, ago, bytes, fmtDate } from "../../lib/api";
 import { Link, useNavigate } from "../../lib/router";
-import { Badge, Button, Confirm, Empty, ErrorNotice, Field, Modal, Notice, Panel, Seg, SkeletonRows, StatusBadge, useAsync, useToast } from "../../components/ui";
+import { Badge, Button, Confirm, Empty, ErrorNotice, Field, Modal, Notice, Panel, Seg, SkeletonRows, StatusBadge, useAsync, useInterval, useToast } from "../../components/ui";
 import { BarChart, Heatmap, LineChart } from "../../viz/charts";
 import { Plot3D } from "../../viz/quantum";
 import { CircuitView } from "../../circuit/CircuitView";
@@ -39,6 +39,8 @@ export function CircuitsTab({ project }: { project: any }) {
 export function RunsTab({ project }: { project: any }) {
   const nav = useNavigate(); const [sel, setSel] = useState<string[]>([]);
   const { data, error, loading, reload } = useAsync(() => get(`/projects/${project.id}/jobs`, { limit: 200 }), [project.id]);
+  const hasActive = data?.jobs.some((j: any) => ["draft", "validating", "queued", "provisioning", "compiling", "submitted", "running", "collecting"].includes(j.status));
+  useInterval(reload, hasActive ? 1000 : null);
   return <div className="stack lg">
     <div className="page-head" style={{ marginBottom: 0 }}><div><h2>Runs</h2><p>Every execution with its configuration, status and result summary.</p></div>
       <div className="row"><Button onClick={reload}>Refresh</Button><Button variant="primary" disabled={sel.length < 2} onClick={() => nav(`/app/compare?jobs=${sel.join(",")}`)}>Compare {sel.length || ""}</Button></div></div>
@@ -59,6 +61,8 @@ export function ExperimentsTab({ project }: { project: any }) {
   const nav = useNavigate(); const [open, setOpen] = useState<string | null>(null); const [creating, setCreating] = useState(false); const toast = useToast();
   const { data, error, loading, reload } = useAsync(() => get(`/projects/${project.id}/experiments`), [project.id]);
   const exp = useAsync(() => open ? get(`/experiments/${open}`) : Promise.resolve(null), [open]);
+  const hasActive = data?.experiments.some((e: any) => ["draft", "validating", "queued", "provisioning", "compiling", "submitted", "running", "collecting"].includes(e.status));
+  useInterval(() => { reload(); if (open) exp.reload(); }, hasActive ? 1000 : null);
   const [f, setF] = useState({ name: "", description: "" });
   return <div className="stack lg">
     <div className="page-head" style={{ marginBottom: 0 }}><div><h2>Experiment registry</h2><p>Runs are grouped into experiments with immutable source/circuit hashes, parameters, seeds and environment.</p></div>
@@ -67,8 +71,8 @@ export function ExperimentsTab({ project }: { project: any }) {
     <div className="grid c2">
       <Panel title="Experiments" flush>{loading ? <div style={{ padding: 16 }}><SkeletonRows /></div> : !data.experiments.length ? <Empty title="No experiments yet" /> :
         <table className="table"><tbody>{data.experiments.map((e: any) => <tr key={e.id} className={`clickable ${open === e.id ? "selected" : ""}`} onClick={() => setOpen(e.id)}>
-          <td><div style={{ fontWeight: 600 }}>{e.name}</div><div className="meta">{e.author} · {ago(e.updated_at)}</div></td><td className="num">{e.job_count} runs</td>
-          <td>{e.last_status ? <StatusBadge status={e.last_status} /> : null}</td></tr>)}</tbody></table>}</Panel>
+          <td><div style={{ fontWeight: 600 }}>{e.name}</div><div className="meta">{e.author} · {ago(e.last_run_at || e.updated_at)}</div></td><td className="num">{e.job_count} runs</td>
+          <td>{e.status ? <StatusBadge status={e.status} /> : null}</td></tr>)}</tbody></table>}</Panel>
       <Panel title={exp.data?.experiment?.name || "Details"}>{!open ? <span className="muted">Select an experiment.</span> : exp.loading ? <SkeletonRows /> : exp.data && <div className="stack">
         {exp.data.experiment.description && <p className="muted">{exp.data.experiment.description}</p>}
         <table className="table"><thead><tr><th>Run</th><th>Status</th><th>Backend</th><th>Seed</th><th>Circuit hash</th></tr></thead><tbody>{exp.data.jobs.map((j: any) =>

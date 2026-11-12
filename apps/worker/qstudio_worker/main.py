@@ -62,6 +62,35 @@ def recover_stale(db: Database, stale_seconds: int = 120) -> None:
             _event(t, j, "failed", "failed", "Worker heartbeat lost")
 
 
+def fail_unhandled_job(db: Database, job: dict, phase: str, exc: Exception) -> None:
+    """Persist an unexpected worker error instead of leaving a job active.
+
+    This deliberately avoids the regular result/notification pipeline: it is
+    the last-resort path for failures in that pipeline or before the sandbox
+    begins.  The client receives a terminal state and a stable error code, and
+    operators retain the exception class in the job log without copying a
+    potentially sensitive exception message into user-visible fields.
+    """
+    error_code = "worker_internal_error"
+    message = f"The execution worker stopped during {phase}. Rerun the job or contact support with this job ID."
+    log.exception("job %s failed during %s", job["id"], phase)
+    try:
+        with db.tx() as t:
+            current = t.fetchone("SELECT status FROM execution_jobs WHERE id = $1 FOR UPDATE", job["id"])
+            if not current or current["status"] in ("succeeded", "failed", "cancelled", "timed_out", "unknown"):
+                return
+            t.execute("""UPDATE execution_jobs
+                         SET status = 'failed', error_code = $2, error_message = $3,
+                             finished_at = now(), heartbeat_at = now()
+                         WHERE id = $1""", job["id"], error_code, message)
+            _event(t, job, "failed", "failed", message)
+            t.execute("""INSERT INTO execution_logs (job_id, workspace_id, stream, line)
+                         VALUES ($1,$2,'system',$3)""", job["id"], job["workspace_id"],
+                      f"Worker exception during {phase}: {type(exc).__name__}")
+    except Exception:  # noqa: BLE001 - do not hide the original worker error
+        log.exception("could not persist terminal failure for job %s", job["id"])
+
+
 class LogSink:
     """Batches sandbox output lines into execution_logs (capped)."""
 
@@ -123,7 +152,7 @@ def finish(db: Database, settings: Settings, job: dict, status: str, payload: di
     init(settings)
     with db.tx() as t:
         cur = t.fetchone("SELECT status FROM execution_jobs WHERE id = $1 FOR UPDATE", job["id"])
-        if cur["status"] in ("succeeded", "failed", "cancelled", "timed_out"):
+        if cur["status"] in ("succeeded", "failed", "cancelled", "timed_out", "unknown"):
             return
         env = (payload or {}).get("environment") or {}
         t.execute("""UPDATE execution_jobs SET status = $2, error_code = $3, error_message = $4, runtime_ms = $5,
@@ -238,6 +267,16 @@ def process_provider(db: Database, settings: Settings, job: dict) -> None:
     deadline = time.time() + max(job["timeout_seconds"], 3600)
     while time.time() < deadline and not STOP.is_set():
         time.sleep(15)
+        with db.tx(readonly=True) as t:
+            cancellation = t.fetchone("SELECT cancel_requested_at FROM execution_jobs WHERE id = $1", job["id"])
+        if cancellation and cancellation["cancel_requested_at"]:
+            try:
+                adapter.cancel(creds, sub.provider_job_id)
+            except Exception:  # noqa: BLE001 - cancellation is still recorded locally
+                log.warning("provider cancellation failed for job %s", job["id"], exc_info=True)
+            finish(db, settings, job, "cancelled", None, "cancelled",
+                   "Cancelled by user; cancellation was sent to the provider.", None, {})
+            return
         try:
             st = adapter.status(creds, sub.provider_job_id)
         except ProviderError as e:
@@ -257,9 +296,13 @@ def process_provider(db: Database, settings: Settings, job: dict) -> None:
                    "The provider reports completion, but result retrieval for this adapter is not implemented yet. "
                    f"Retrieve results in the provider console (job {sub.provider_job_id}).", None, {})
             return
-    with db.tx() as t:
-        t.execute("UPDATE execution_jobs SET status = 'unknown' WHERE id = $1", job["id"])
-        _event(t, job, "unknown", "unknown", "Status polling ended before the provider reported a final state")
+    if STOP.is_set():
+        finish(db, settings, job, "failed", None, "worker_stopped",
+               "The worker stopped while the provider job was being monitored. Check the provider console before rerunning.", None, {})
+    else:
+        with db.tx() as t:
+            t.execute("UPDATE execution_jobs SET status = 'unknown', finished_at = now() WHERE id = $1", job["id"])
+            _event(t, job, "unknown", "unknown", "Status polling ended before the provider reported a final state")
 
 
 def run_forever() -> None:
@@ -286,10 +329,13 @@ def run_forever() -> None:
                 STOP.wait(float(os.environ.get("QSTUDIO_WORKER_POLL_SECONDS", "0.5")))
                 continue
             log.info("job %s claimed (%s/%s)", job["id"], job["provider_id"], job["backend"])
-            if job["provider_id"] == "qstudio_local":
-                process_local(db, settings, job, limits)
-            else:
-                process_provider(db, settings, job)
+            try:
+                if job["provider_id"] == "qstudio_local":
+                    process_local(db, settings, job, limits)
+                else:
+                    process_provider(db, settings, job)
+            except Exception as exc:  # noqa: BLE001 - a job must never be left active after a worker error
+                fail_unhandled_job(db, job, "execution", exc)
         except Exception:  # noqa: BLE001
             log.exception("worker loop error")
             STOP.wait(2)

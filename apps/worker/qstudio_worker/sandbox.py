@@ -41,6 +41,27 @@ SANDBOX_UID = int(os.environ.get("QSTUDIO_SANDBOX_UID", "65534"))
 SANDBOX_GID = int(os.environ.get("QSTUDIO_SANDBOX_GID", "65534"))
 
 
+def _set_limit(kind: int, soft: int, hard: int | None = None) -> tuple[int, int]:
+    """Set a limit without trying to raise a parent-imposed hard limit.
+
+    Desktop launches can impose a finite hard ``RLIMIT_AS`` (macOS commonly does
+    this).  A child may reduce that limit but cannot raise it, so blindly asking
+    for the configured memory limit makes ``Popen(..., preexec_fn=...)`` fail
+    before the sandbox starts.  Clamp both requested values to the inherited
+    hard limit and return the effective values for diagnostics.
+    """
+    _current_soft, inherited_hard = resource.getrlimit(kind)
+    requested_hard = soft if hard is None else hard
+    if inherited_hard != resource.RLIM_INFINITY:
+        soft = min(soft, inherited_hard)
+        requested_hard = min(requested_hard, inherited_hard)
+    # A soft limit must never exceed the hard limit, including when the caller
+    # passed a lower explicit hard limit.
+    soft = min(soft, requested_hard)
+    resource.setrlimit(kind, (soft, requested_hard))
+    return soft, requested_hard
+
+
 @dataclass
 class SandboxLimits:
     cpu_seconds: int = 60
@@ -66,12 +87,20 @@ class SandboxResult:
 def _preexec(limits: SandboxLimits, drop: bool):
     def fn():
         os.setsid()
-        resource.setrlimit(resource.RLIMIT_CPU, (limits.cpu_seconds, limits.cpu_seconds + 1))
+        _set_limit(resource.RLIMIT_CPU, limits.cpu_seconds, limits.cpu_seconds + 1)
         mem = limits.memory_mb * 1024 * 1024
-        resource.setrlimit(resource.RLIMIT_AS, (mem, mem))
-        resource.setrlimit(resource.RLIMIT_FSIZE, (limits.max_file_mb * 1024 * 1024,) * 2)
-        resource.setrlimit(resource.RLIMIT_NOFILE, (limits.max_open_files,) * 2)
-        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+        try:
+            _set_limit(resource.RLIMIT_AS, mem)
+        except (OSError, ValueError):
+            # Darwin exposes RLIMIT_AS but rejects changes to it on some host
+            # configurations.  Refusing to start every job is worse than the
+            # documented best-effort memory guard; Linux worker images still
+            # enforce the hard address-space limit.
+            if sys.platform != "darwin":
+                raise
+        _set_limit(resource.RLIMIT_FSIZE, limits.max_file_mb * 1024 * 1024)
+        _set_limit(resource.RLIMIT_NOFILE, limits.max_open_files)
+        _set_limit(resource.RLIMIT_CORE, 0)
         if drop:
             os.setgroups([])
             os.setgid(SANDBOX_GID)
@@ -161,6 +190,7 @@ def run_sandboxed(spec: dict, limits: SandboxLimits, on_line: Callable[[str, str
     iso = {"process_group": True, "rlimits": {"cpu_s": limits.cpu_seconds, "memory_mb": limits.memory_mb,
                                               "file_mb": limits.max_file_mb, "nofile": limits.max_open_files},
            "uid_drop": drop, "scrubbed_env": True, "python_isolated_mode": True,
+           "memory_limit": "best_effort_macos" if sys.platform == "darwin" else "rlimit_as",
            "audit_hook": spec.get("kind") == "native", "network_isolation": "infrastructure (security groups)"}
     return SandboxResult(outcome, proc.returncode, result, message, wall_ms, ru.ru_utime + ru.ru_stime, ru.ru_maxrss, iso)
 

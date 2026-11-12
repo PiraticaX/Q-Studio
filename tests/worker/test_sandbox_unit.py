@@ -1,8 +1,10 @@
 """Sandbox unit tests (no database): limits, cancellation, environment scrubbing."""
 import os
+import resource
+import sys
 import time
 
-from qstudio_worker.sandbox import SandboxLimits, run_sandboxed
+from qstudio_worker.sandbox import SandboxLimits, _set_limit, run_sandboxed
 
 
 def run(spec, **kw):
@@ -16,6 +18,15 @@ def test_static_circuit_execution():
     spec = {"kind": "circuit", "circuit": {"num_qubits": 1, "num_clbits": 1, "operations": [{"gate": "x", "qubits": [0]}, {"gate": "measure", "qubits": [0], "clbits": [0]}]}, "shots": 10, "seed": 1}
     out, _ = run(spec)
     assert out.outcome == "completed" and out.result["result"]["counts"] == {"1": 10}
+
+
+def test_limit_clamps_to_an_inherited_hard_limit(monkeypatch):
+    """A parent-imposed cap must not make the sandbox fail in preexec_fn."""
+    calls = []
+    monkeypatch.setattr(resource, "getrlimit", lambda _kind: (512, 1024))
+    monkeypatch.setattr(resource, "setrlimit", lambda kind, pair: calls.append((kind, pair)))
+    assert _set_limit(resource.RLIMIT_AS, 2048) == (1024, 1024)
+    assert calls == [(resource.RLIMIT_AS, (1024, 1024))]
 
 
 def test_environment_is_scrubbed(monkeypatch):
@@ -37,6 +48,11 @@ def test_cpu_limit_kills_busy_loop():
 
 def test_memory_limit():
     out, _ = run({"kind": "native", "source": "x = bytearray(1500 * 1024 * 1024)\nprint('allocated')"}, memory_mb=512)
+    if sys.platform == "darwin":
+        # macOS can reject RLIMIT_AS changes while still exposing the constant.
+        # The execution manifest must disclose that this worker is best-effort.
+        assert out.isolation["memory_limit"] == "best_effort_macos"
+        return
     assert out.outcome != "completed" or not out.result.get("ok")
 
 

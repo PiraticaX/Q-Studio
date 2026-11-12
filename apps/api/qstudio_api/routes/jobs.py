@@ -395,10 +395,22 @@ def list_experiments(ctx: Ctx):
         p = require_project(t, ctx.user_id, ctx.uuid_param("project_id"))
         rows = t.fetch("""SELECT e.*, u.display_name AS author,
                                  (SELECT count(*) FROM execution_jobs j WHERE j.experiment_id = e.id) AS job_count,
-                                 (SELECT j.status FROM execution_jobs j WHERE j.experiment_id = e.id ORDER BY j.created_at DESC LIMIT 1) AS last_status,
+                                 COALESCE(
+                                   (SELECT j.status FROM execution_jobs j WHERE j.experiment_id = e.id
+                                    AND j.status IN ('draft','validating','queued','provisioning','compiling','submitted','running','collecting')
+                                    ORDER BY j.created_at DESC LIMIT 1),
+                                   (SELECT CASE
+                                     WHEN bool_or(j.status = 'failed') THEN 'failed'
+                                     WHEN bool_or(j.status = 'timed_out') THEN 'timed_out'
+                                     WHEN bool_or(j.status = 'unknown') THEN 'unknown'
+                                     WHEN bool_or(j.status = 'succeeded') THEN 'succeeded'
+                                     WHEN bool_or(j.status = 'cancelled') THEN 'cancelled'
+                                   END FROM execution_jobs j WHERE j.experiment_id = e.id)
+                                 ) AS status,
                                  (SELECT max(j.created_at) FROM execution_jobs j WHERE j.experiment_id = e.id) AS last_run_at
                           FROM experiments e JOIN users u ON u.id = e.created_by WHERE e.project_id = $1
-                          ORDER BY e.updated_at DESC""", p["id"])
+                          ORDER BY (SELECT max(j.created_at) FROM execution_jobs j WHERE j.experiment_id = e.id) DESC NULLS LAST,
+                                   e.created_at DESC""", p["id"])
     return {"experiments": rows}
 
 

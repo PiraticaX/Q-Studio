@@ -1,6 +1,6 @@
 # BUILD_STATUS — Q-Studio by QIRIS
 
-Last updated: 2026-11-08 · Release: 1.0.0 (initial delivery)
+Last updated: 2026-11-11 · Release: 1.0.0 (initial delivery)
 
 This file records what is implemented, what was verified, and what still depends on external
 accounts, network access or further engineering. It is kept current at every milestone.
@@ -64,6 +64,18 @@ See README.md → "Capabilities" for the full list. Highlights: registration wit
 * Development-only conveniences (e-mail outbox endpoint, insecure default secret key) now require `QSTUDIO_ENV=development|test` **and** a loopback `QSTUDIO_PUBLIC_URL`; `staging` is hardened like `production`. All AWS environments run hardened, so SMTP must be configured before the API starts there (AWS_DEPLOYMENT.md §27).
 * Bootstrap SQL quotes passwords with `:'var'`; docker-compose publishes PostgreSQL on loopback only.
 * WAF gains the AWS IP-reputation rule group; staging enables VPC flow logs; optional `provider_assume_role_arns` for Amazon Braket roles.
+
+## Execution lifecycle hardening (2026-11-11)
+
+* Local worker failures during sandbox startup now transition the affected run directly to `failed` with the stable `worker_internal_error` code and a lifecycle event/log. They no longer wait for stale-heartbeat recovery to make the failure visible.
+* Stale local jobs retain the explicit `worker_lost` result; they are never retried or reported as successful automatically.
+* Experiment Registry status is calculated across all runs: an active run is shown while one exists; otherwise recorded failures, timeouts and unknown outcomes take precedence over successes. Counts and ordering use the immutable job records.
+* Runs and Experiment Registry views poll while active jobs exist, complementing the job-detail SSE stream.
+* Linux workers enforce the configured address-space resource limit. On macOS, Python can expose but reject `RLIMIT_AS` changes; sandbox startup continues with `memory_limit: best_effort_macos` in the execution manifest. Production Linux containers retain the enforced limit.
+
+## Verification blocker (local environment, 2026-11-11)
+
+* The API integration suite requires a disposable PostgreSQL database and a role with `CREATEDB`/`CREATEROLE`. The configured local roles do not have those privileges (and no privileges were changed), so the lifecycle integration tests cannot be run here until a dedicated test-admin DSN is supplied. Unit and worker/quantum suites remain runnable.
 
 ## Known risks to review before production
 

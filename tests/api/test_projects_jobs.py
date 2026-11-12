@@ -152,6 +152,55 @@ def test_algorithm_and_variational_jobs(user, project):
     assert user.ok("GET", f"/projects/{clone['project_id']}/circuits")["circuits"]
 
 
+def test_experiment_status_aggregates_all_runs(stack, user, project):
+    """A newer success must not hide an earlier failure in the same experiment."""
+    from qstudio_api.db.pgwire import Connection
+
+    pid = project["id"]
+    first = user.wait_job(user.ok("POST", f"/projects/{pid}/jobs", json={
+        "kind": "source", "source_path": "src/main.py", "experiment_name": "lifecycle aggregate",
+    })["job"]["id"])
+    # Model an already-recorded terminal error, then submit a later successful
+    # run.  This exercises the registry query independently from worker timing.
+    c = Connection(stack["dsn"]("worker"))
+    c.execute("UPDATE execution_jobs SET status = 'failed', error_code = 'test_failure' WHERE id = $1", [first["id"]])
+    c.close()
+    later = user.ok("POST", f"/projects/{pid}/jobs", json={
+        "kind": "source", "source_path": "src/main.py", "experiment_id": first["experiment_id"],
+    })["job"]
+    assert user.wait_job(later["id"])["status"] == "succeeded"
+    exp = next(e for e in user.ok("GET", f"/projects/{pid}/experiments")["experiments"] if e["id"] == first["experiment_id"])
+    assert exp["job_count"] == 2
+    assert exp["status"] == "failed"
+
+
+def test_stale_local_job_is_failed_with_a_visible_reason(stack, user, project):
+    """Stale recovery is terminal, explicit, and visible through the public API."""
+    from qstudio_api.db import Database
+    from qstudio_api.db.pgwire import Connection
+    from qstudio_worker.main import recover_stale
+
+    pid = project["id"]
+    job = user.wait_job(user.ok("POST", f"/projects/{pid}/jobs", json={
+        "kind": "source", "source_path": "src/main.py",
+    })["job"]["id"])
+    c = Connection(stack["dsn"]("worker"))
+    c.execute("""UPDATE execution_jobs
+                 SET status = 'running', error_code = NULL, error_message = NULL, finished_at = NULL,
+                     heartbeat_at = now() - interval '10 minutes'
+                 WHERE id = $1""", [job["id"]])
+    c.close()
+    db = Database(stack["dsn"]("worker"))
+    try:
+        recover_stale(db, stale_seconds=1)
+    finally:
+        db.close()
+    recovered = user.ok("GET", f"/jobs/{job['id']}")["job"]
+    assert recovered["status"] == "failed"
+    assert recovered["error_code"] == "worker_lost"
+    assert any(e["event_type"] == "failed" and e["message"] == "Worker heartbeat lost" for e in recovered["events"])
+
+
 def test_circuit_versioning_and_conflicts(user, project):
     pid = project["id"]
     c = user.ok("POST", f"/projects/{pid}/circuits", json={"name": "c", "qsir": {"num_qubits": 2, "num_clbits": 0, "operations": []}})["circuit"]
