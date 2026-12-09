@@ -60,6 +60,16 @@ The visual designer supports drag-and-drop gates, parameters and symbols, condit
 
 Every chart uses the design-system palette and can be exported to SVG or PNG and viewed as a table. Measured hardware counts are never turned into a "state": state views appear only for simulator runs.
 
+**Hardware (v1.1).** IBM Quantum and Amazon Braket run through your own provider accounts:
+- Backend discovery, configuration/queue and calibration snapshots with retrieval timestamps.
+- Exactly-once submission, provider status with raw status and queue position, cancellation.
+- Result retrieval normalised to `qstudio.result/1`; a job succeeds only after results are stored. If retrieval fails, the job shows `unknown` with a **Retry result retrieval** action that never resubmits.
+- Cost estimates only from admin-entered rate cards (with source and date) or provider-reported figures, and workspace/project budgets enforced before submission. Your provider bills you directly.
+- Comparison reports across local ideal, noisy and hardware runs, with distances only for comparable pairs.
+- Adapters are verified with contract fixtures, not yet against live accounts (see docs/HARDWARE_PROVIDERS.md).
+
+**Knowledge Copilot (v1.1).** A structured, fully local assistant: explains circuits (QSIR metrics, gate-by-gate roles, structural patterns), static-analysis diagnostics, failed runs (timeline evidence, retry and charge guidance), results and comparisons, checks backend compatibility, lists algorithm templates and searches 100 version-controlled articles with PostgreSQL full-text search. Every answer cites its evidence; it never executes code, submits jobs or uses an external model (docs/KNOWLEDGE_COPILOT.md).
+
 **Algorithm library.** The library has 14 documented, parameterised entries, each with explanation, maths, scope and limitations:
 - Bell, GHZ, teleportation, superdense coding.
 - Deutsch–Jozsa, Bernstein–Vazirani, Simon, Grover.
@@ -70,7 +80,7 @@ Every chart uses the design-system palette and can be exported to SVG or PNG and
 - Experiment registry.
 - Provider registry with encrypted credentials, plus IBM Quantum and Amazon Braket adapters (unverified, see status).
 - Plans, quotas and usage, with a Stripe/Razorpay abstraction and verified webhooks. Billing is server-authoritative.
-- AI Copilot: off unless model credentials and user consent exist.
+- Knowledge Copilot: fully local (no external AI, embeddings or search services); answers only from verified Q-Studio knowledge and your authorised data.
 - Notifications, audit log, and PDF/CSV/JSON exports.
 
 ## Quick start (local)
@@ -121,6 +131,10 @@ The integration fixture creates a throw-away database `qstudio_test_<random>`, m
 | Document | Covers |
 |---|---|
 | [DEVELOPMENT.md](DEVELOPMENT.md) | Local setup, layout, conventions, how to add gates/parsers/providers/routes |
+| [docs/HARDWARE_PROVIDERS.md](docs/HARDWARE_PROVIDERS.md) | IBM Quantum and Amazon Braket setup, hardware job lifecycle, estimates and budgets |
+| [docs/KNOWLEDGE_COPILOT.md](docs/KNOWLEDGE_COPILOT.md) | Knowledge Copilot user guide (local, verified, sourced answers) |
+| [docs/KNOWLEDGE_AUTHORING.md](docs/KNOWLEDGE_AUTHORING.md) | Authoring, validating and indexing knowledge articles and mappings |
+| [docs/RELEASE_NOTES_v1.1.md](docs/RELEASE_NOTES_v1.1.md) | v1.1 changes, API changes, migration 0008 upgrade notes |
 | [DATABASE_SETUP.md](DATABASE_SETUP.md) | Roles, migrations, row-level security, backups, RDS |
 | [AWS_DEPLOYMENT.md](AWS_DEPLOYMENT.md) | Step-by-step AWS deployment with Terraform + ECS Fargate |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Components, data flow, tenancy model, job lifecycle (Mermaid diagrams) |

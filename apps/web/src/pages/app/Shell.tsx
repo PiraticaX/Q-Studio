@@ -1,7 +1,6 @@
 // Application shell: sidebar, top bar (workspace switcher, command palette, notifications, profile), status bar and routes.
 import React, { useEffect, useMemo, useState } from "react";
-import { LuLayoutDashboard, LuFolder, LuCode, LuWaypoints, LuCpu, LuAtom, LuBookOpen, LuServer, LuGauge, LuBot, LuSettings, LuBell, LuSun, LuMoon, LuLogOut,
-  LuSearch, LuPanelLeft, LuUsers, LuCreditCard, LuCircleHelp } from "react-icons/lu";
+import { LuLayoutDashboard, LuFolder, LuCode, LuWaypoints, LuCpu, LuAtom, LuBookOpen, LuServer, LuGauge, LuSettings, LuBell, LuSun, LuMoon, LuLogOut, LuSearch, LuPanelLeft, LuUsers, LuCreditCard, LuCircleHelp, LuLibrary } from "react-icons/lu";
 import { Link, match, useNavigate, useRouter } from "../../lib/router";
 import { useSession } from "../../lib/session";
 import { get, post } from "../../lib/api";
@@ -29,7 +28,7 @@ const NAV = [
   { to: "/app/algorithms", icon: LuBookOpen, label: "Algorithms" },
   { to: "/app/hardware", icon: LuServer, label: "Hardware" },
   { to: "/app/compare", icon: LuGauge, label: "Benchmarks" },
-  { to: "/app/copilot", icon: LuBot, label: "Copilot" },
+  { to: "/app/copilot", icon: LuLibrary, label: "Knowledge Copilot" },
 ];
 const ADMIN = [
   { to: "/app/workspace", icon: LuUsers, label: "Workspace" },

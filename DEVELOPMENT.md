@@ -115,6 +115,12 @@ To reuse existing role passwords instead of creating roles, set `QSTUDIO_TEST_RO
 
 Typecheck the web app with `make typecheck`. It needs `@types/react` from `npm install`.
 
+Provider tests never reach a real provider. `tests/fixtures/provider_fakes.py` serves recorded-shape IBM REST and Braket/S3 payloads from `tests/fixtures/providers/`; contract tests use them directly (`tests/quantum/test_provider_contracts.py`), and hardware lifecycle tests drive the real worker functions in-process (`tests/api/test_hardware_execution.py`). The background test worker runs with `QSTUDIO_WORKER_ROLES=simulation`, and the API process loads the fakes via `QSTUDIO_TEST_PROVIDER_FAKES` (honoured only in `QSTUDIO_ENV=test`).
+
+Knowledge Copilot content lives in `knowledge/`; validate with `python -m qstudio_api.knowledge --check` and see docs/KNOWLEDGE_AUTHORING.md. `tests/knowledge` (no DB) checks content, intents and the absence of network/model clients; `tests/api/test_knowledge_copilot.py` and `tests/e2e/test_knowledge_copilot_e2e.py` cover the API, tenancy and the browser journey.
+
+To add a provider: implement `ProviderAdapter` (including `fetch_result` returning `contract.hardware_result(...)`), keep network access behind an injectable transport, add fixtures and contract tests, and leave `verified_live=False` until a live smoke test passes. See docs/HARDWARE_PROVIDERS.md.
+
 ## 8. Debugging
 
 * Every API response carries `X-Request-Id`. Server logs print `rid=<id>`, and error bodies include the same value as `diagnostic_id`.

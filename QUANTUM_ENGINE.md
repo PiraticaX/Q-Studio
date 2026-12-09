@@ -193,11 +193,32 @@ Each entry in `algorithms.py` has:
 | Provider | Support | Notes |
 |---|---|---|
 | Q-Studio local simulator | `native` | This engine, inside the sandboxed worker |
-| IBM Quantum | `adapter` | Uses `qiskit-ibm-runtime` when installed. Credential validation, backend listing, submission, status and cancel are written but **unverified against a live account**. Result retrieval is not implemented |
-| Amazon Braket | `adapter` | Uses `boto3`/Braket. Same status as IBM |
+| IBM Quantum | `adapter` | REST for credential validation, discovery, backend configuration/status, calibration (`properties`), job status, results and cancel; `qiskit-ibm-runtime` (SamplerV2) for ISA submission when installed. Verified with contract fixtures, **not against a live account** |
+| Amazon Braket | `adapter` | `boto3`: device discovery and calibration, OpenQASM 3 tasks with `clientToken` idempotency, status with queue position, S3 results, cancel. Same verification status as IBM |
 | Azure Quantum, Quantinuum, Rigetti, IonQ, D-Wave, Pasqal, NVIDIA CUDA-Q | `unsupported` | Listed with the route an adapter would take; the UI cannot submit to them |
 
-The local simulator enforces its qubit, shot and method limits before running. For the hardware adapters, the declared capabilities are shown in the UI, and submission requires explicit confirmation (`confirm_hardware`). Automatic capability checking against live backend properties (native gates, coupling map, dynamic-circuit support) belongs to the unverified adapter work, together with transpilation, which is delegated to the provider SDK.
+The local simulator enforces its qubit, shot and method limits before running. For the hardware adapters, the declared capabilities are shown in the UI, and submission requires explicit confirmation (`confirm_hardware`). Hardware preflight rejects circuits without measurements, zero shots, synthetic noise models, arbitrary Python (`native`) and dynamic circuits unless the adapter declares mid-circuit support. Transpilation to a backend ISA is delegated to the provider SDK.
+
+v1.1 capability fields: `result_retrieval`, `calibration_data`, `backend_discovery`, `cost_estimate_source` (`provider` | `rate_card` | `none`), `submission_idempotency` (`provider_token` | `single_submit_guard`), `hybrid_jobs`, `gpu`; providers carry `verified_live`. Unknown stays `null`.
+
+### 8.1 Result contract `qstudio.result/1`
+
+Provider results are normalised by `providers/contract.py` before storage:
+
+* `counts` — integer tallies exactly as reported, re-keyed so classical bit 0 is the right-most character. Validated (bitstrings of one width, non-negative integers). Never rescaled or padded.
+* `provider_probabilities` — only when the provider reported probabilities instead of samples (e.g. some simulators). Never converted into counts; `counts` is then `null`.
+* `statevector`, `density_matrix`, `probabilities` are always `null` and `state_available` is `false`: hardware state is not observable and is never derived from counts.
+* `mapping` — how bits were assigned. Braket reports per-qubit measurements; Q-Studio rebuilds the classical register from the circuit's terminal measurement map (`{clbit: qubit}`) captured at submission. Ambiguous cases (dynamic circuits, a clbit written twice) are refused rather than guessed.
+* IBM SamplerV2 results are decoded from the RuntimeEncoder `BitArray` (base64 + zlib NumPy array) or the `samples` hex form; several classical registers are kept per register (`register_counts`).
+* `raw_status`, `provider_job_id`, `retrieved_at`, `source` (`hardware` | `provider_simulator`) and secret-free `provider_metadata` keep the result auditable.
+
+### 8.2 Hardware job state machine
+
+See [docs/HARDWARE_PROVIDERS.md](docs/HARDWARE_PROVIDERS.md) and ARCHITECTURE.md §5. Success requires retrieved and validated results; retrieval failures end in `unknown` with `result_state = retrieval_failed` and can be retried without resubmission.
+
+## 8.3 Knowledge Copilot and the engine
+
+Knowledge Copilot reads engine data only: `circuit_metrics`, `validate`, `is_dynamic`, the gate registry, code generators (for export fidelity) and static parsers. It never simulates or executes code to explain it, and its structural notes (Bell/GHZ preparation) are emitted only when the QSIR structure guarantees the pattern from |0…0⟩.
 
 ## 9. Execution manifest
 

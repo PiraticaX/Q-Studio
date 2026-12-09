@@ -93,15 +93,34 @@ Verification: `tests/worker/test_sandbox_unit.py` checks the scrubbed environmen
 * Terraform-generated passwords also live in Terraform state. Restrict access to the state bucket.
 * The frontend is built with **no** environment variables and talks only to its own origin.
 
+### 7.1 Hardware providers (v1.1)
+
+* Provider secrets stay in the existing encrypted `provider_credentials` model (AES-256-GCM, AAD = connection id); new optional fields (Braket access keys) are marked secret and encrypted the same way. No plaintext credential column was added.
+* Amazon Braket runs in the customer's AWS account through `sts:AssumeRole` with a per-connection `ExternalId` (`qstudio-<connection id>`), preventing confused-deputy use of another tenant's role. Platform credentials are refused unless an operator opts in for a single-tenant install (`QSTUDIO_BRAKET_ALLOW_AMBIENT_CREDENTIALS=1`).
+* Provider error messages are rebuilt from status codes/error codes; provider-supplied messages (which can contain ARNs, tokens or keys) are not echoed. Known secret values are redacted from errors, events and logs, and secret-looking keys are scrubbed from stored provider payloads and snapshots.
+* Budgets are enforced server-side with row locks; rejections are audited (`job.budget_rejected`, outcome `denied`). New routes check RBAC explicitly: `budget.manage` for rate cards/budgets, `job.hardware` for hardware submission and result-retrieval retry, `provider.manage` for connections.
+* Hardware jobs are never retried or resubmitted automatically. Re-running requires fresh confirmation.
+* Automated tests never call providers: the worker is driven in-process with fixture transports, and the API process loads fixture fakes through `QSTUDIO_TEST_PROVIDER_FAKES`, which is honoured only when `QSTUDIO_ENV=test` on a loopback URL.
+
 ## 8. Payments and billing integrity
 
 * Plan changes to paid plans create a checkout session with the provider. The subscription becomes `active` only when a webhook with a valid HMAC signature (Stripe `Stripe-Signature`, Razorpay `X-Razorpay-Signature`) is processed by `app_apply_subscription`.
 * The browser cannot mark anything as paid. Quotas such as projects, jobs per month and seats are enforced server-side from the database.
 * Webhook handling is idempotent: subscriptions are upserted on the provider subscription ID, and invoices on the provider invoice ID, so replayed or duplicated events do not double-apply.
 
-## 9. AI Copilot
+## 9. Knowledge Copilot (v1.1, fully local)
 
-The Copilot is disabled unless `ANTHROPIC_API_KEY` and `QSTUDIO_COPILOT_MODEL` are set; the UI then says it is not configured. Each user must record consent before any project content is sent. Requests include only the context the user selects. Responses are shown as suggestions and never auto-applied or executed. Messages are stored per project under RLS.
+The former external-model Copilot (Anthropic API) has been removed from the request path; the API no longer reads `ANTHROPIC_API_KEY` or `QSTUDIO_COPILOT_MODEL`, and `POST /projects/{id}/copilot` returns 410. Former conversations stay in `copilot_messages`, marked `legacy`, readable only by their author, and the app role can no longer insert into that table.
+
+Knowledge Copilot (docs/KNOWLEDGE_COPILOT.md) answers from version-controlled articles (`knowledge/`) indexed with PostgreSQL full-text search and from the user's own authorised data:
+
+* **No external calls.** No LLM, embeddings, vector database or external search. The knowledge package imports no HTTP/socket/model client (enforced by `tests/knowledge`), and an integration test runs the composer with every non-database connection blocked.
+* **Structured context only.** `POST /knowledge-copilot/resolve` accepts UUIDs, a diagnostic id, a gate index, a provider id and a backend id (strict schema, unknown fields rejected). No file paths, URLs, SQL or object-store keys.
+* **Tenancy.** Every referenced circuit, job, file, experiment or connection is loaded under RLS and then `require_project`; unknown and foreign ids both return 404, and denials are audited (`knowledge_copilot.context_denied`). Private project content is never copied into the global index.
+* **No secrets.** Provider credentials are never read by the composer (only a connection's id/provider and stored backend snapshots, which are already scrubbed). The query text is not echoed in answers, not logged (the access log records paths only) and not stored.
+* **No actions.** It never executes code (source files are parsed statically), never submits or retries jobs, and never changes settings, roles, budgets or credentials; actions are links to existing pages.
+* **Safe rendering.** Articles are validated at indexing (no script/iframe/javascript:), rendered by a small React Markdown subset without `innerHTML`, and search highlights use plain-text markers.
+* **Privacy-preserving metrics.** `knowledge_usage_daily` stores only date, intent, context type, matched flag, count and latency; feedback stores the answer type, article slug and a fixed category — never question text or project content. Re-indexing and the knowledge-health view require a platform administrator.
 
 ## 10. Audit logging
 
@@ -142,3 +161,5 @@ Security-relevant events are written to `audit_logs` with actor, IP, user agent 
 - A hardened execution tier for native code (see §6).
 - Automated dependency update bot.
 - A formal penetration test.
+- Live verification of the IBM Quantum and Amazon Braket adapters (contract fixtures only so far).
+- The web app loads its fonts from Google Fonts (pre-existing design); this is static font traffic, not Copilot traffic.

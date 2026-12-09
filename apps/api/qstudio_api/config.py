@@ -44,8 +44,6 @@ class Settings:
     aws_region: str = field(default_factory=lambda: os.environ.get("AWS_REGION", "ap-south-1"))
     google_client_id: str = field(default_factory=lambda: os.environ.get("GOOGLE_CLIENT_ID", ""))
     google_client_secret: str = field(default_factory=lambda: os.environ.get("GOOGLE_CLIENT_SECRET", ""))
-    anthropic_api_key: str = field(default_factory=lambda: os.environ.get("ANTHROPIC_API_KEY", ""))
-    copilot_model: str = field(default_factory=lambda: os.environ.get("QSTUDIO_COPILOT_MODEL", ""))
     stripe_secret_key: str = field(default_factory=lambda: os.environ.get("STRIPE_SECRET_KEY", ""))
     stripe_webhook_secret: str = field(default_factory=lambda: os.environ.get("STRIPE_WEBHOOK_SECRET", ""))
     stripe_prices: str = field(default_factory=lambda: os.environ.get("STRIPE_PRICE_IDS", ""))  # plan=price_xxx,...
@@ -101,9 +99,6 @@ class Settings:
     def google_enabled(self) -> bool:
         return bool(self.google_client_id and self.google_client_secret)
 
-    @property
-    def copilot_enabled(self) -> bool:
-        return bool(self.anthropic_api_key and self.copilot_model)
 
 
 settings = Settings()

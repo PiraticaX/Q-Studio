@@ -1,6 +1,6 @@
 # BUILD_STATUS — Q-Studio by QIRIS
 
-Last updated: 2026-11-11 · Release: 1.0.0 (initial delivery)
+Last updated: 2026-12-09 · Release: 1.0.0 + v1.1 Milestones 0–1 (in progress; see docs/RELEASE_NOTES_v1.1.md)
 
 This file records what is implemented, what was verified, and what still depends on external
 accounts, network access or further engineering. It is kept current at every milestone.
@@ -36,7 +36,7 @@ The development sandbox had **no network access for package installation**. Cons
 
 ## Implemented features (summary)
 
-See README.md → "Capabilities" for the full list. Highlights: registration with email verification, login with lockout, password reset, TOTP MFA, sessions, API keys, Google OIDC (needs credentials); organisations, workspaces, roles, invitations, project sharing; projects with files, autosave, optimistic concurrency, versions/restore, comments, activity; QSIR with validation and hashing; code→circuit for Qiskit/Cirq/PennyLane/OpenQASM 2/3 and circuit→code for all five targets with fidelity labels; statevector and density-matrix simulation with noise, mid-circuit measurement and feed-forward; visual circuit designer; Bloch sphere, Q-sphere, statevector, density matrix, entanglement metrics, histograms with confidence intervals; plot studio; datasets; algorithm library (14 entries incl. Shor N=15, VQE, QAOA, QML); experiment registry and run comparison; simulation lab (noise, ideal vs noisy, parameter sweeps); provider registry with IBM Quantum and Amazon Braket adapters; plans, quotas, Stripe/Razorpay abstraction; AI Copilot abstraction; audit log; notifications; exports (code, QASM, QSIR, SVG/PNG/PDF diagrams, CSV/JSON results, PDF reports, project ZIP) and safe import.
+See README.md → "Capabilities" for the full list. Highlights: registration with email verification, login with lockout, password reset, TOTP MFA, sessions, API keys, Google OIDC (needs credentials); organisations, workspaces, roles, invitations, project sharing; projects with files, autosave, optimistic concurrency, versions/restore, comments, activity; QSIR with validation and hashing; code→circuit for Qiskit/Cirq/PennyLane/OpenQASM 2/3 and circuit→code for all five targets with fidelity labels; statevector and density-matrix simulation with noise, mid-circuit measurement and feed-forward; visual circuit designer; Bloch sphere, Q-sphere, statevector, density matrix, entanglement metrics, histograms with confidence intervals; plot studio; datasets; algorithm library (14 entries incl. Shor N=15, VQE, QAOA, QML); experiment registry and run comparison; simulation lab (noise, ideal vs noisy, parameter sweeps); provider registry with IBM Quantum and Amazon Braket adapters; plans, quotas, Stripe/Razorpay abstraction; Knowledge Copilot (fully local); audit log; notifications; exports (code, QASM, QSIR, SVG/PNG/PDF diagrams, CSV/JSON results, PDF reports, project ZIP) and safe import.
 
 ## Outstanding — external dependencies (cannot be completed without accounts/credentials)
 
@@ -44,15 +44,15 @@ See README.md → "Capabilities" for the full list. Highlights: registration wit
 |---|---|
 | Email delivery | SMTP / Amazon SES credentials (`QSTUDIO_EMAIL_BACKEND=smtp`). Development uses the local outbox. |
 | Google sign-in | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` and an OAuth consent screen. Code path untested against Google. |
-| IBM Quantum hardware | IBM Cloud API key + service CRN, and the SDK image (`WITH_FRAMEWORKS=1`). Adapter unverified against a live account; **result retrieval for hardware jobs is not implemented** (jobs end with `results_not_implemented` after the provider reports completion). |
-| Amazon Braket | AWS account with Braket enabled, results bucket, boto3 in the worker image. Unverified. |
+| IBM Quantum hardware | IBM Cloud API key + service CRN, and `apps/worker/requirements-providers.txt` (qiskit, qiskit-ibm-runtime) in the provider worker image. Full lifecycle incl. result retrieval implemented in v1.1 and verified with contract fixtures; **not verified against a live account**. |
+| Amazon Braket | AWS account with Braket enabled, an `amazon-braket-` results bucket, a customer IAM role trusting the worker with the connection's ExternalId, and boto3 in the provider worker image. Verified with contract fixtures only. |
 | Payments | Stripe or Razorpay merchant account and price/plan IDs. Webhook signature verification implemented; end-to-end payment flow untested. |
-| AI Copilot | `ANTHROPIC_API_KEY` + `QSTUDIO_COPILOT_MODEL`. Untested against the live API. |
 | AWS deployment | AWS account, domain, Route 53 hosted zone. Terraform/Docker not executed in this sandbox. |
 
 ## Outstanding — engineering work (not yet implemented)
 
-* Azure Quantum, Quantinuum, Rigetti, IonQ, D-Wave, Pasqal, CUDA-Q adapters (listed as `unsupported`).
+* v1.1 Milestones 2–10 (not started): Azure Quantum adapter, Braket Hybrid Jobs, GPU worker capability, error mitigation and benchmark exports, GitHub/GitLab sync and quantum CI, Python SDK/notebooks/VS Code, data/MLOps integrations, enterprise SSO/SCIM/audit export/CMEK, university/classroom layer.
+* Quantinuum, Rigetti, IonQ, D-Wave, Pasqal, CUDA-Q adapters (listed as `unsupported`).
 * Real-time collaborative editing (the data model uses per-file revisions; a CRDT/OT channel can be added on top).
 * Python debugger (breakpoints), Jupyter notebooks, integrated terminal, Git integration, educator/classroom features, SSO (SAML/OIDC enterprise), SCIM, recovery codes, passkeys.
 * Stabilizer / tensor-network / MPS simulators; transpiler/compilation passes and resource estimation beyond depth/gate counts.
@@ -72,6 +72,26 @@ See README.md → "Capabilities" for the full list. Highlights: registration wit
 * Experiment Registry status is calculated across all runs: an active run is shown while one exists; otherwise recorded failures, timeouts and unknown outcomes take precedence over successes. Counts and ordering use the immutable job records.
 * Runs and Experiment Registry views poll while active jobs exist, complementing the job-detail SSE stream.
 * Linux workers enforce the configured address-space resource limit. On macOS, Python can expose but reject `RLIMIT_AS` changes; sandbox startup continues with `memory_limit: best_effort_macos` in the execution manifest. Production Linux containers retain the enforced limit.
+
+## v1.1 Milestones 0–1 — trustworthy hardware execution (2026-12-09)
+
+Delivered (details: docs/RELEASE_NOTES_v1.1.md, docs/HARDWARE_PROVIDERS.md):
+
+* **M0** — provider capability model extended (`result_retrieval`, `calibration_data`, `backend_discovery`, `cost_estimate_source`, `submission_idempotency`, `hybrid_jobs`, `gpu`, `verified_live`); canonical result contract `qstudio.result/1`; explicit `result_state` with duplicate-safe retry of result retrieval; stale-worker and worker-exception handling that never claims failure or success for jobs that may exist at a provider; new job events; migration `0008_hardware_execution.sql` (provenance and result immutability triggers, collection attempts, snapshots, rate cards, estimates, budgets, `budget.manage`).
+* **M1** — IBM Quantum (REST + qiskit-ibm-runtime submission) and Amazon Braket (boto3, ExternalId role assumption, `clientToken`) adapters: discovery, details/queue, calibration snapshots, submission, status, normalised results, cancellation, retrieval retry without resubmission; rate-card estimates (never fabricated); workspace/project budgets enforced server-side with row locks, audited and shown in the job timeline; comparison report with run classes and validity rules; UI for hardware submission (designer → Run on hardware), backend/calibration explorer, rate cards, budgets, provider result view, retrieval retry and hardware re-run confirmation.
+* Verification in the cloud workspace (PostgreSQL 16): **160 tests passing, 0 failing** (`TEST_ADMIN_DATABASE_URL=… python3 -m pytest tests -q`, 36 s): the 114 pre-existing tests plus 25 provider contract tests (`tests/quantum/test_provider_contracts.py`) and 21 hardware lifecycle integration tests (`tests/api/test_hardware_execution.py`). Web bundle builds; `tsc` shows the same 24 missing-`@types/react` errors as before v1.1 and no new error classes.
+* Not verified: live IBM/AWS accounts (no credentials, no network for SDK installs), the IBM ISA submission path (qiskit not installable here — exercised through an injected runtime stub), Docker images.
+
+## v1.1 Knowledge Copilot (2026-12-10)
+
+Delivered (docs/KNOWLEDGE_COPILOT.md, docs/KNOWLEDGE_AUTHORING.md):
+
+* The external-model Copilot (Anthropic API call in `routes/platform.py`) was **removed** from the request path; `ANTHROPIC_API_KEY`/`QSTUDIO_COPILOT_MODEL` are no longer read; sending returns 410; old conversations are kept read-only, marked legacy (migration 0009 revokes app INSERT on `copilot_messages`).
+* Knowledge content: 100 articles (product 23, concepts 11, gates 10, diagnostics 23, jobs 13, algorithms 15, providers 4, glossary 1), 23 diagnostic mappings and 49 job error-code mappings in `knowledge/`, validated and indexed into PostgreSQL full-text search (migration 0009); indexed at API start-up, by CLI or by a platform admin.
+* Deterministic intents and template-based answers for circuits, gates, diagnostics, run diagnosis, results, comparisons, backend compatibility, templates and documentation search, each with facts, evidence labels, limitations and related articles.
+* UI: Knowledge Copilot page (replaces the Copilot page at `/app/copilot`) and contextual panels on the designer, run, hardware and experiment views, built from existing components and tokens.
+* Verification (cloud workspace, PostgreSQL 16): **196 tests passing, 0 failing** (`pytest tests`, 44 s) — adds 18 knowledge unit tests, 17 Knowledge Copilot API/security tests and a Chromium journey. Web bundle builds; `tsc` shows only the pre-existing missing-`@types/react` error class.
+* Known limits: diagnostic codes are assigned by Q-Studio's classifier to existing analyser messages (the analyser itself has no codes); typed questions are matched only against a fixed vocabulary; the web app still loads fonts from Google Fonts (pre-existing design, not Copilot traffic).
 
 ## Verification blocker (local environment, 2026-11-11)
 

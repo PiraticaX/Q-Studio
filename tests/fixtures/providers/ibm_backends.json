@@ -1,0 +1,10 @@
+{
+  "devices": [
+    {
+      "name": "ibm_fixture_a",
+      "status": "online",
+      "qubits": 127
+    },
+    "ibm_fixture_b"
+  ]
+}

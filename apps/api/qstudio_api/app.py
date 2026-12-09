@@ -27,7 +27,7 @@ from .db import Database, Json
 from .http import ROUTES, ApiError
 
 # Import route modules for their @api registrations.
-from .routes import account, auth, circuits, jobs, platform, projects, studio, tenancy  # noqa: F401
+from .routes import account, auth, circuits, hardware, jobs, knowledge, platform, projects, studio, tenancy  # noqa: F401
 
 
 class JsonLogFormatter(logging.Formatter):
@@ -106,6 +106,17 @@ class SecurityHeaders:
         return await self.app(scope, receive, send_wrapper)
 
 
+def _install_test_provider_fakes(settings: Settings) -> None:
+    """Automated tests only: swap provider transports for contract-fixture fakes so the API process
+    never reaches a real provider. Ignored unless QSTUDIO_ENV=test on a loopback URL."""
+    module = os.environ.get("QSTUDIO_TEST_PROVIDER_FAKES")
+    if not module or settings.env != "test" or not settings.dev_tools_enabled:
+        return
+    import importlib
+    importlib.import_module(module).install()
+    logging.getLogger("qstudio").warning("provider adapters replaced by test fakes (%s)", module)
+
+
 def _sync_providers(db: Database) -> None:
     from qstudio_quantum.providers import provider_catalogue
     with db.tx() as t:
@@ -149,6 +160,14 @@ def create_app(settings: Settings | None = None) -> Starlette:
 
     @contextlib.asynccontextmanager
     async def lifespan(app):
+        _install_test_provider_fakes(settings)
+        try:
+            from .knowledge.index import sync as _sync_knowledge
+            report = _sync_knowledge(db, "startup")
+            if report["errors"]:
+                logging.getLogger("qstudio").warning("knowledge content has %d validation error(s)", len(report["errors"]))
+        except Exception:  # noqa: BLE001 - readiness reports DB problems; Copilot shows an empty index
+            logging.getLogger("qstudio").exception("knowledge index sync failed")
         try:
             _sync_providers(db)
         except Exception:  # noqa: BLE001 - readiness reports DB problems

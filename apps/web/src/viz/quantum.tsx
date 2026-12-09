@@ -192,7 +192,7 @@ function wilson(k: number, n: number, z = 1.96) {
   const p = k / n; const d = 1 + z * z / n; const c = (p + z * z / (2 * n)) / d; const h = (z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))) / d;
   return [Math.max(0, c - h), Math.min(1, c + h)];
 }
-export function Histogram({ counts, probabilities, title = "Measurement outcomes", maxBars = 64, compare }: { counts?: Record<string, number> | null; probabilities?: Record<string, number> | null; title?: string; maxBars?: number; compare?: { label: string; dist: Record<string, number> } }) {
+export function Histogram({ counts, probabilities, title = "Measurement outcomes", maxBars = 64, compare, probabilitySource = "simulator" }: { counts?: Record<string, number> | null; probabilities?: Record<string, number> | null; title?: string; maxBars?: number; compare?: { label: string; dist: Record<string, number> }; probabilitySource?: "simulator" | "provider" }) {
   const [view, setView] = useState<"prob" | "counts" | "cdf">("prob");
   if (!counts && !probabilities) return <Notice>No measurement data: the circuit has no measurements or no shots were sampled.</Notice>;
   const shots = counts ? Object.values(counts).reduce((a, b) => a + b, 0) : 0;
@@ -212,8 +212,8 @@ export function Histogram({ counts, probabilities, title = "Measurement outcomes
       {counts && <Badge>{shots.toLocaleString()} shots</Badge>}<Badge>{Object.keys(counts || probabilities || {}).length} outcomes</Badge></div>
     <BarChart data={data as any} title={title} name="histogram" yLabel={view === "counts" ? "Counts" : view === "cdf" ? "Cumulative probability" : "Probability"}
       xLabel="Classical register (bit 0 right-most)" valueFormat={view === "counts" ? "d" : ".3~f"} yMax={view === "cdf" ? 1 : undefined}
-      primaryLabel={counts ? "sampled frequency" : "exact probability"} secondaryLabel={compare ? compare.label : "exact probability"}
-      note={counts ? "Error bars: 95% Wilson score intervals for the sampled frequency. Counts are statistics, not an observed quantum state." : "Exact probabilities from the simulator."} />
+      primaryLabel={counts ? "sampled frequency" : probabilitySource === "provider" ? "provider-reported probability" : "exact probability"} secondaryLabel={compare ? compare.label : "exact probability"}
+      note={counts ? "Error bars: 95% Wilson score intervals for the sampled frequency. Counts are statistics, not an observed quantum state." : probabilitySource === "provider" ? "Probabilities as reported by the provider (no per-shot samples were returned)." : "Exact probabilities from the simulator."} />
   </div>;
 }
 

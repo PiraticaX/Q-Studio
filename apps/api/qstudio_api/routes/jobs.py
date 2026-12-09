@@ -22,6 +22,7 @@ from ..db import Json, Tx
 from ..http import ApiError, Ctx, api, async_handler, forbidden, not_found
 from ..services.access import require_project
 from ..services.billing import check_job_quota
+from ..services.costs import compute_estimate, evaluate_budgets, jsonable, save_estimate
 from ..services.events import activity, audit
 
 ACTIVE = ("draft", "validating", "queued", "provisioning", "compiling", "submitted", "running", "collecting")
@@ -50,6 +51,7 @@ class JobBody(BaseModel):
     idempotency_key: str | None = Field(default=None, max_length=100)
     confirm_hardware: bool = False
     timeout_seconds: int | None = Field(default=None, ge=1, le=3600)
+    estimated_seconds: float | None = Field(default=None, ge=0, le=86400)
 
 
 class ExperimentBody(BaseModel):
@@ -159,6 +161,9 @@ def submit_job(ctx: Ctx):
                                f"(memory grows as {'4' if b.backend == 'density_matrix' else '2'}^n)")
         ws = t.fetchone("SELECT organisation_id FROM workspaces WHERE id = $1", p["workspace_id"])
         quota = check_job_quota(t, ws["organisation_id"], num_qubits, b.shots, b.backend, hardware)
+        estimate, budget = None, None
+        if hardware:
+            estimate, budget = _hardware_preflight(t, p, b, qsir)
         exp_id = b.experiment_id
         if exp_id:
             if not t.fetchval("SELECT 1 FROM experiments WHERE id = $1::uuid AND project_id = $2", exp_id, p["id"]):
@@ -172,26 +177,93 @@ def submit_job(ctx: Ctx):
                 "algorithm_id": b.algorithm_id, "algorithm_params": b.algorithm_params, "shots": b.shots, "seed": b.seed,
                 "noise": b.noise, "parameter_bindings": b.parameter_bindings, "method": b.backend,
                 "credential_id": b.credential_id, "allow_partial": b.allow_partial}
+        rejected = budget is not None and not budget["allowed"]
         job = t.fetchone("""INSERT INTO execution_jobs (experiment_id, project_id, workspace_id, organisation_id, submitted_by, kind,
                               mode, provider_id, backend, framework, status, idempotency_key, spec, source_file_path, source_hash,
                               circuit_hash, shots, seed, timeout_seconds)
-                            VALUES ($1::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10,'queued',$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *""",
+                            VALUES ($1::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10,$19,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *""",
                          exp_id, p["id"], p["workspace_id"], ws["organisation_id"], ctx.user_id, b.kind,
                          "provider" if hardware else "managed", b.provider_id, b.backend, spec["framework"],
                          b.idempotency_key, Json(spec), source_path,
                          "sha256:" + hashlib.sha256(source.encode()).hexdigest() if source else None,
-                         circuit_hash, b.shots, b.seed, min(b.timeout_seconds or quota["timeout_seconds"], quota["timeout_seconds"]))
-        _event(t, job, "submitted", "queued", f"Queued for {b.provider_id}/{b.backend}")
-        t.execute("""INSERT INTO usage_records (organisation_id, workspace_id, user_id, meter, quantity, job_id)
-                     VALUES ($1,$2,$3,'jobs',1,$4)""", ws["organisation_id"], p["workspace_id"], ctx.user_id, job["id"])
-        activity(t, p, ctx.user_id, "job.submitted", {"job_id": str(job["id"]), "kind": b.kind, "backend": b.backend})
-        audit(t, ctx, "job.submitted", target_type="job", target_id=job["id"], workspace_id=p["workspace_id"],
-              details={"provider": b.provider_id, "backend": b.backend, "shots": b.shots, "hardware": hardware})
-    return {"job": _job_out(job), "conversion": conversion}
+                         circuit_hash, b.shots, b.seed, min(b.timeout_seconds or quota["timeout_seconds"], quota["timeout_seconds"]),
+                         "failed" if rejected else "queued")
+        if hardware:
+            _event(t, job, "backend_selected", job["status"], f"{b.provider_id} backend {b.backend}, {b.shots} shots")
+            save_estimate(t, estimate, p["workspace_id"], p["id"], job["id"], ctx.user_id)
+            _event(t, job, "estimate_created", job["status"], _estimate_line(estimate))
+        if rejected:
+            first = budget["blocking"][0]["problem"]
+            job = t.fetchone("""UPDATE execution_jobs SET error_code = $2, error_message = $3, finished_at = now()
+                                WHERE id = $1 RETURNING *""", job["id"], first["code"], first["message"])
+            _event(t, job, "budget_rejected", "failed", first["message"])
+            audit(t, ctx, "job.budget_rejected", target_type="job", target_id=job["id"], workspace_id=p["workspace_id"],
+                  outcome="denied", details={"provider": b.provider_id, "backend": b.backend, "shots": b.shots,
+                                             "estimate": jsonable(estimate), "blocking": budget["blocking"]})
+        else:
+            if budget and budget["budgets"]:
+                _event(t, job, "budget_checked", "queued",
+                       "Within budget" + (f" ({len(budget['warnings'])} soft-limit warning(s))" if budget["warnings"] else ""))
+            _event(t, job, "submitted", "queued", f"Queued for {b.provider_id}/{b.backend}")
+            t.execute("""INSERT INTO usage_records (organisation_id, workspace_id, user_id, meter, quantity, job_id)
+                         VALUES ($1,$2,$3,'jobs',1,$4)""", ws["organisation_id"], p["workspace_id"], ctx.user_id, job["id"])
+            activity(t, p, ctx.user_id, "job.submitted", {"job_id": str(job["id"]), "kind": b.kind, "backend": b.backend})
+            audit(t, ctx, "job.submitted", target_type="job", target_id=job["id"], workspace_id=p["workspace_id"],
+                  details={"provider": b.provider_id, "backend": b.backend, "shots": b.shots, "hardware": hardware,
+                           **({"estimate": jsonable(estimate)} if estimate else {})})
+    if rejected:
+        first = budget["blocking"][0]["problem"]
+        raise ApiError(402, first["code"], first["message"], {"job_id": str(job["id"]), "estimate": jsonable(estimate),
+                                                               "budgets": budget["budgets"]})
+    out = {"job": _job_out(job), "conversion": conversion}
+    if hardware:
+        out["estimate"] = jsonable(estimate)
+        out["budget"] = budget
+    return out
+
+
+def _estimate_line(est: dict) -> str:
+    if est["amount"] is None:
+        return "No cost estimate available: " + est["details"].get("reason", "")
+    src = "provider-reported" if est["basis"] == "provider_reported" else "rate card"
+    return f"Estimated {est['amount']} {est['currency']} ({src}; your provider bills you directly)"
+
+
+def _hardware_preflight(t: Tx, p: dict, b: JobBody, qsir: dict | None) -> tuple[dict, dict]:
+    """Capability checks, cost estimate and budget evaluation (budget rows locked) for a hardware job."""
+    from qstudio_quantum.providers import ProviderError, get_adapter
+    try:
+        adapter = get_adapter(b.provider_id)
+    except ProviderError as e:
+        raise ApiError(422, "unsupported_provider", str(e))
+    caps = adapter.info.capabilities
+    if not adapter.info.hardware or not caps.result_retrieval:
+        raise ApiError(422, "unsupported_provider", f"{adapter.info.name} cannot run hardware jobs in this build")
+    if qsir is None:
+        raise ApiError(422, "hardware_requires_circuit", "Hardware providers run circuits, not arbitrary Python. "
+                       "Submit a circuit, an algorithm, or a statically convertible source file.")
+    c = Circuit.from_dict(qsir)
+    if not any(op.gate == "measure" for op in c.operations):
+        raise ApiError(422, "no_measurements", "Hardware returns measurement outcomes only; add measurements to the circuit.")
+    if b.shots <= 0:
+        raise ApiError(422, "invalid_shots", "Hardware execution needs at least one shot")
+    if b.noise:
+        raise ApiError(422, "invalid_noise", "Synthetic noise models apply to the local simulator only")
+    from qstudio_quantum.qsir import is_dynamic
+    if is_dynamic(c) and caps.mid_circuit_measurement is not True:
+        raise ApiError(422, "unsupported_program", f"{adapter.info.name}: dynamic circuits (mid-circuit measurement, "
+                       "reset or feed-forward) are not supported by this adapter yet.")
+    if caps.max_shots and b.shots > caps.max_shots:
+        raise ApiError(422, "invalid_shots", f"{adapter.info.name} accepts at most {caps.max_shots} shots")
+    est = compute_estimate(t, p["workspace_id"], b.provider_id, b.backend, b.shots,
+                           estimated_seconds=b.estimated_seconds)
+    budget = evaluate_budgets(t, p["workspace_id"], p["id"], est, lock=True)
+    return est, budget
 
 
 def _job_out(j: dict) -> dict:
     out = {k: v for k, v in j.items() if k != "spec"}
+    out["hardware"] = j.get("mode") == "provider"
     spec = j.get("spec") or {}
     out["config"] = {k: spec.get(k) for k in ("shots", "seed", "noise", "parameter_bindings", "method", "algorithm_id",
                                               "algorithm_params", "source_path", "framework")}
@@ -226,9 +298,48 @@ def get_job(ctx: Ctx):
         events = t.fetch("SELECT ts, event_type, status, raw_status, message FROM job_events WHERE job_id = $1 ORDER BY id", j["id"])
         res = t.fetchone("SELECT summary, payload_hash, size_bytes, created_at FROM execution_results WHERE job_id = $1", j["id"])
         exp = t.fetchone("SELECT id, name FROM experiments WHERE id = $1", j["experiment_id"]) if j["experiment_id"] else None
+        attempts = t.fetch("""SELECT attempt, trigger_kind, outcome, raw_status, error_code, error_message, started_at, finished_at
+                              FROM result_collection_attempts WHERE job_id = $1 ORDER BY attempt""", j["id"])
+        est = t.fetchone("""SELECT basis, amount, currency, details, created_at FROM cost_estimates WHERE job_id = $1""", j["id"])
     out = _job_out(j)
-    out.update(events=events, result=res, experiment=exp, project={"id": p["id"], "name": p["name"]})
+    out.update(events=events, result=res, experiment=exp, project={"id": p["id"], "name": p["name"]},
+               collection_attempts=attempts, estimate=est,
+               can_retry_collection=_can_retry_collection(j) and "job.hardware" in p["my_permissions"])
     return {"job": out}
+
+
+def _can_retry_collection(j: dict) -> bool:
+    return (j.get("mode") == "provider" and j["status"] == "unknown" and j.get("result_state") == "retrieval_failed"
+            and bool(j.get("provider_job_id")))
+
+
+@api("POST", "/api/v1/jobs/{job_id}/collect", scope="jobs")
+def retry_collection(ctx: Ctx):
+    """Retry result retrieval for a provider job whose results could not be collected.
+
+    This only re-reads results from the provider: it never re-submits the circuit, so it cannot
+    create new provider charges. Concurrent requests are serialised: exactly one succeeds.
+    """
+    with ctx.tx() as t:
+        j, p = _load_job(t, ctx, "job.run")
+        if "job.hardware" not in p["my_permissions"]:
+            raise forbidden("Your role cannot manage hardware jobs")
+        if not _can_retry_collection(j):
+            raise ApiError(409, "collection_not_retryable",
+                           "Result retrieval can only be retried for hardware jobs whose results could not be retrieved")
+        row = t.fetchone("""UPDATE execution_jobs SET status = 'collecting', result_state = 'pending', finished_at = NULL,
+                              error_code = NULL, error_message = NULL, next_poll_at = now(),
+                              provider_metadata = provider_metadata || jsonb_build_object('collection_request',
+                                jsonb_build_object('pending', true, 'user_id', $2::text, 'requested_at', now()))
+                            WHERE id = $1 AND status = 'unknown' AND result_state = 'retrieval_failed' RETURNING *""",
+                         j["id"], str(ctx.user_id))
+        if not row:
+            raise ApiError(409, "collection_in_progress", "Result retrieval is already in progress")
+        _event(t, j, "collection_retry_requested", "collecting", "Result retrieval retry requested (no resubmission)",
+               )
+        audit(t, ctx, "job.collection_retry", target_type="job", target_id=j["id"], workspace_id=p["workspace_id"],
+              details={"provider_job_id": j["provider_job_id"]})
+    return {"ok": True, "job": _job_out(row)}
 
 
 def load_result(t: Tx, job_id: uuid.UUID) -> dict | None:
@@ -270,14 +381,24 @@ def cancel_job(ctx: Ctx):
             t.execute("UPDATE execution_jobs SET status = 'cancelled', cancel_requested_at = now(), finished_at = now() WHERE id = $1", j["id"])
             _event(t, j, "cancelled", "cancelled", "Cancelled before execution started")
         else:
-            t.execute("UPDATE execution_jobs SET cancel_requested_at = now() WHERE id = $1", j["id"])
-            _event(t, j, "cancel_requested", j["status"], "Cancellation requested; the worker will stop the sandbox")
+            t.execute("""UPDATE execution_jobs SET cancel_requested_at = now(),
+                         next_poll_at = CASE WHEN mode = 'provider' AND provider_job_id IS NOT NULL THEN now() ELSE next_poll_at END
+                         WHERE id = $1""", j["id"])
+            _event(t, j, "cancel_requested", j["status"],
+                   "Cancellation requested; it will be sent to the provider" if j["mode"] == "provider" and j["provider_job_id"]
+                   else "Cancellation requested; the worker will stop the sandbox")
         audit(t, ctx, "job.cancel_requested", target_type="job", target_id=j["id"], workspace_id=p["workspace_id"])
     return {"ok": True}
 
 
-@api("POST", "/api/v1/jobs/{job_id}/rerun", scope="jobs")
+class RerunBody(BaseModel):
+    confirm_hardware: bool = False
+
+
+@api("POST", "/api/v1/jobs/{job_id}/rerun", body=RerunBody, scope="jobs")
 def rerun_job(ctx: Ctx):
+    """Re-run a job as a new job. Hardware re-runs need fresh explicit confirmation (never automatic)."""
+    confirm = bool(ctx.body and ctx.body.confirm_hardware)
     with ctx.tx(readonly=True) as t:
         j, p = _load_job(t, ctx, "job.run")
     spec = j["spec"]
@@ -287,7 +408,8 @@ def rerun_job(ctx: Ctx):
             "algorithm_params": spec.get("algorithm_params") or {}, "provider_id": j["provider_id"], "backend": j["backend"],
             "shots": j["shots"], "seed": j["seed"], "noise": spec.get("noise"),
             "parameter_bindings": spec.get("parameter_bindings") or {}, "allow_partial": spec.get("allow_partial", False),
-            "experiment_id": str(j["experiment_id"]) if j["experiment_id"] else None, "credential_id": spec.get("credential_id")}
+            "experiment_id": str(j["experiment_id"]) if j["experiment_id"] else None, "credential_id": spec.get("credential_id"),
+            "confirm_hardware": confirm}
     if body["kind"] == "algorithm":
         body["kind"] = "algorithm"
     ctx.body = JobBody.model_validate({k: v for k, v in body.items() if v is not None})
@@ -460,35 +582,111 @@ def _distance(a: dict[str, float], b: dict[str, float]) -> dict[str, float]:
     keys = set(a) | set(b)
     tvd = 0.5 * sum(abs(a.get(k, 0) - b.get(k, 0)) for k in keys)
     bc = sum((a.get(k, 0) * b.get(k, 0)) ** 0.5 for k in keys)
-    return {"total_variation_distance": tvd, "hellinger_fidelity": bc * bc}
+    bc = min(bc, 1.0)
+    return {"total_variation_distance": tvd, "hellinger_fidelity": bc * bc, "hellinger_distance": max(0.0, 1 - bc) ** 0.5}
+
+
+def _run_class(j: dict, r: dict) -> str:
+    """Execution class used by the comparison report."""
+    if j["mode"] == "provider":
+        if r.get("mitigation"):
+            return "hardware_mitigated"
+        return "provider_simulator" if r.get("source") == "provider_simulator" else "hardware_raw"
+    if (r.get("environment") or {}).get("device") == "gpu":
+        return "gpu_simulation"
+    noise = r.get("noise") or (j.get("spec") or {}).get("noise")
+    return "noisy_simulation" if noise else "ideal_simulation"
+
+
+RUN_CLASS_LABEL = {"ideal_simulation": "Local ideal simulation", "noisy_simulation": "Local noisy simulation (synthetic noise)",
+                   "gpu_simulation": "GPU simulation", "provider_simulator": "Provider-managed simulator",
+                   "hardware_raw": "Hardware (raw counts)", "hardware_mitigated": "Hardware (mitigated)"}
+
+
+def job_for_user(t: Tx, user_id: uuid.UUID, job_id: str, perm: str = "project.read") -> tuple[dict, dict]:
+    """Load a job the user may read (RLS + project role). Unknown/foreign ids are indistinguishable: 404."""
+    try:
+        jid = uuid.UUID(str(job_id))
+    except ValueError:
+        raise not_found("Job")
+    j = t.fetchone("SELECT * FROM execution_jobs WHERE id = $1", jid)
+    if not j:
+        raise not_found("Job")
+    p = require_project(t, user_id, j["project_id"], perm)
+    return j, p
 
 
 @api("GET", "/api/v1/compare")
 def compare_jobs(ctx: Ctx):
+    """Comparison report across local ideal, noisy, GPU, provider-simulator and hardware runs.
+
+    Distances are only reported for valid pairs: same circuit (content hash), same classical
+    register width, and a distribution on both sides. Everything else is reported as not
+    comparable with the reason — never ranked.
+    """
     ids = [x for x in (ctx.query.get("jobs") or "").split(",") if x][:6]
     if len(ids) < 2:
         raise ApiError(422, "need_two", "Select at least two jobs to compare")
-    out = []
     with ctx.tx(readonly=True) as t:
-        for jid in ids:
-            ctx.params["job_id"] = jid
-            j, _ = _load_job(t, ctx)
-            payload = load_result(t, j["id"]) or {}
-            r = payload.get("result") or {}
-            counts = r.get("counts") or {}
-            total = sum(counts.values()) or 0
-            dist = {k: v / total for k, v in counts.items()} if total else (r.get("probabilities") or {})
-            out.append({"job_id": j["id"], "status": j["status"], "backend": j["backend"], "shots": j["shots"],
-                        "seed": r.get("seed"), "noise": r.get("noise"), "runtime_ms": j["runtime_ms"],
-                        "metrics": r.get("metrics"), "distribution": dist, "circuit_hash": j["circuit_hash"],
-                        "distribution_source": "counts" if total else "exact probabilities"})
+        return comparison_report(t, ctx.user_id, ids)
+
+
+def comparison_report(t: Tx, user_id: uuid.UUID, ids: list[str]) -> dict:
+    from qstudio_quantum.providers.contract import distribution
+    out = []
+    for jid in ids:
+        j, _ = job_for_user(t, user_id, jid)
+        payload = load_result(t, j["id"]) or {}
+        r = payload.get("result") or {}
+        dist, source = distribution(r) if r else (None, "none")
+        width = len(next(iter(dist))) if dist else None
+        cls = _run_class(j, {**r, "environment": payload.get("environment")})
+        est = t.fetchone("SELECT basis, amount, currency FROM cost_estimates WHERE job_id = $1", j["id"])
+        exp = t.fetchone("SELECT name FROM experiments WHERE id = $1", j["experiment_id"]) if j["experiment_id"] else None
+        spec = j.get("spec") or {}
+        out.append({"job_id": j["id"], "status": j["status"], "provider_id": j["provider_id"], "backend": j["backend"],
+                    "shots": j["shots"], "shots_observed": r.get("shots_observed") or (sum(r["counts"].values()) if r.get("counts") else None),
+                    "seed": r.get("seed"), "noise": r.get("noise"), "runtime_ms": j["runtime_ms"],
+                    "metrics": r.get("metrics"), "distribution": dist or {}, "circuit_hash": j["circuit_hash"],
+                    "source_hash": j["source_hash"], "parameter_bindings": spec.get("parameter_bindings") or {},
+                    "created_at": j["created_at"], "experiment_name": exp["name"] if exp else None,
+                    "conversion_fidelity": (spec.get("conversion") or {}).get("fidelity"),
+                    "environment": {k: (j.get("environment") or {}).get(k) for k in ("engine", "engine_version", "python",
+                                                                                     "numpy", "provider_id", "backend")
+                                    if (j.get("environment") or {}).get(k) is not None},
+                    "warnings": [w.get("message") for w in (r.get("warnings") or []) if isinstance(w, dict)][:10],
+                    "distribution_source": source, "bit_width": width, "run_class": cls,
+                    "run_class_label": RUN_CLASS_LABEL[cls], "result_state": j.get("result_state"),
+                    "raw_status": j.get("raw_status"), "provider_job_id": j.get("provider_job_id"),
+                    "estimate": est, "available": bool(dist)})
     pairs = []
     for i in range(len(out)):
         for k in range(i + 1, len(out)):
-            if out[i]["distribution"] and out[k]["distribution"]:
-                pairs.append({"a": out[i]["job_id"], "b": out[k]["job_id"],
-                              **_distance(out[i]["distribution"], out[k]["distribution"]),
-                              "same_circuit": out[i]["circuit_hash"] == out[k]["circuit_hash"]})
-    return {"jobs": out, "pairs": pairs,
-            "methodology": "Distances are computed between empirical distributions (counts/shots) or exact probabilities. "
-                           "Comparisons across different circuits are flagged and should not be ranked."}
+            a, b = out[i], out[k]
+            reason = None
+            if not a["available"] or not b["available"]:
+                reason = "One of the runs has no stored result"
+            elif a["circuit_hash"] is None or a["circuit_hash"] != b["circuit_hash"]:
+                reason = "Different circuits: distances between different programs are not meaningful"
+            elif a["bit_width"] != b["bit_width"]:
+                reason = "Different classical register widths"
+            pair = {"a": a["job_id"], "b": b["job_id"], "same_circuit": a["circuit_hash"] == b["circuit_hash"],
+                    "valid": reason is None, "reason": reason, "a_class": a["run_class"], "b_class": b["run_class"]}
+            if reason is None:
+                pair.update(_distance(a["distribution"], b["distribution"]))
+                n = [x["shots_observed"] for x in (a, b) if x["shots_observed"]]
+                pair["sampling_note"] = (f"Empirical distributions from {' and '.join(str(x) for x in n)} shots include "
+                                         "sampling error; small distances may not be significant.") if n else \
+                    "Both sides are exact or provider-reported probabilities."
+            else:
+                pair.update(total_variation_distance=None, hellinger_fidelity=None, hellinger_distance=None)
+            pairs.append(pair)
+    classes = {c: [x["job_id"] for x in out if x["run_class"] == c] for c in RUN_CLASS_LABEL}
+    missing = [RUN_CLASS_LABEL[c] for c, v in classes.items() if not v]
+    return {"jobs": out, "pairs": pairs, "classes": classes,
+            "not_included": missing,
+            "methodology": "Distances are computed between empirical distributions (counts / observed shots), exact "
+                           "simulator probabilities, or provider-reported probabilities. TVD = ½Σ|p−q|; Hellinger "
+                           "fidelity = (Σ√(pq))²; Hellinger distance = √(1−Σ√(pq)). Pairs with different circuits or "
+                           "register widths are flagged as not comparable and never ranked. Hardware results contain "
+                           "no state data. Mitigated results (when present) are reported separately from raw counts."}

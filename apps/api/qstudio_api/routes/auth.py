@@ -226,7 +226,7 @@ def logout_all(ctx: Ctx):
 @api("GET", "/api/v1/auth/session", auth="optional")
 def session_info(ctx: Ctx):
     s = ctx.settings
-    features = {"google_oauth": s.google_enabled, "copilot": s.copilot_enabled,
+    features = {"google_oauth": s.google_enabled, "copilot": True, "copilot_mode": "local_knowledge",
                 "email_verification": s.email_verification_required, "environment": s.env,
                 "dev_outbox": s.dev_tools_enabled and s.email_backend == "console"}
     if ctx.user is None:

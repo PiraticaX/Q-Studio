@@ -53,7 +53,12 @@ def _creds(ctx: Ctx, row: dict) -> dict[str, str]:
     secret = {}
     if row["secret_ciphertext"]:
         secret = json.loads(SecretBox(ctx.settings.secret_key).decrypt(bytes(row["secret_ciphertext"]), str(row["id"]).encode()))
-    return {**(row["public_fields"] or {}), **secret}
+    return {**(row["public_fields"] or {}), **secret, "_connection_id": str(row["id"])}
+
+
+def secret_values(row: dict, creds: dict[str, str]) -> list[str]:
+    adapter = get_adapter(row["provider_id"])
+    return adapter.secret_values(creds)
 
 
 @api("GET", "/api/v1/providers", auth="optional")
@@ -74,6 +79,10 @@ def list_connections(ctx: Ctx):
                                  created_at, rotated_at, revoked_at, owner_user_id
                           FROM provider_credentials WHERE workspace_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC""",
                        ctx.uuid_param("ws_id"))
+    for r in rows:
+        if r["provider_id"] == "amazon_braket":
+            # Customers put this in their IAM role trust policy (sts:ExternalId) — confused-deputy protection.
+            r["external_id"] = f"qstudio-{r['id']}"
     return {"connections": rows}
 
 
@@ -87,6 +96,10 @@ def create_connection(ctx: Ctx):
     if not adapter.info.credential_fields:
         raise ApiError(422, "no_credentials", "This provider does not use credentials")
     public, secret = _split_fields(b.provider_id, b.fields)
+    missing = [f["label"] for f in adapter.info.credential_fields
+               if f.get("required") == "true" and not (b.fields.get(f["name"]) or "").strip()]
+    if missing:
+        raise ApiError(422, "missing_fields", f"Required: {', '.join(missing)}")
     with ctx.tx() as t:
         ws = require_workspace(t, ctx.user_id, ctx.uuid_param("ws_id"), "provider.manage")
         cid = uuid.uuid4()
@@ -115,7 +128,8 @@ def validate_connection(ctx: Ctx):
         info = get_adapter(row["provider_id"]).validate_credentials(creds)
         status, err = "valid", None
     except ProviderError as e:
-        info, status, err = None, "invalid", str(e)
+        from qstudio_quantum.providers import redact_text
+        info, status, err = None, "invalid", redact_text(str(e), secret_values(row, creds))
     except Exception as e:  # network errors etc. — never echo secrets
         info, status, err = None, "invalid", f"{type(e).__name__}: provider could not be reached"
     with ctx.tx() as t:
@@ -124,19 +138,6 @@ def validate_connection(ctx: Ctx):
         audit(t, ctx, "provider.validated", target_type="provider_credential", target_id=row["id"],
               workspace_id=row["workspace_id"], outcome="success" if status == "valid" else "failure", details={"error": err})
     return {"status": status, "error": err, "account": info}
-
-
-@api("GET", "/api/v1/provider-connections/{cred_id}/backends")
-def connection_backends(ctx: Ctx):
-    with ctx.tx(readonly=True) as t:
-        row = _load_cred(t, ctx)
-    try:
-        return {"backends": get_adapter(row["provider_id"]).list_backends(_creds(ctx, row)),
-                "retrieved_at": dt.datetime.now(dt.timezone.utc)}
-    except ProviderError as e:
-        raise ApiError(502 if e.retryable else 422, e.code, str(e))
-    except Exception as e:
-        raise ApiError(502, "provider_unreachable", f"{type(e).__name__}: provider could not be reached")
 
 
 @api("POST", "/api/v1/provider-connections/{cred_id}/rotate", body=RotateBody)
@@ -424,34 +425,27 @@ def import_project(ctx: Ctx):
             "imported_circuits": len(circuits), "rejected": rejected}
 
 
-# =================================================================== copilot
-class CopilotBody(BaseModel):
-    message: str = Field(min_length=1, max_length=8000)
-    context: dict = Field(default_factory=dict)  # {file_path, selection, circuit_id, job_id}
-
-
-SYSTEM_PROMPT = ("You are the Q-Studio Quantum Copilot, assisting with quantum software (Qiskit, PennyLane, Cirq, "
-                 "OpenQASM). Be precise. State assumptions, framework versions and unsupported operations. Never claim a "
-                 "result was executed: you only propose code and explanations. Do not overstate quantum advantage.")
-
-
+# =================================================================== copilot (legacy)
+# The former external-model Copilot has been replaced by the fully local Knowledge Copilot
+# (routes/knowledge.py). These routes remain for compatibility: status reports the local mode,
+# history returns the user's own former conversations read-only (marked legacy), and sending a
+# message is refused. No code path here performs network access.
 @api("GET", "/api/v1/copilot/status")
 def copilot_status(ctx: Ctx):
-    with ctx.tx(readonly=True) as t:
-        consent = t.fetchone("SELECT granted FROM consents WHERE user_id = $1 AND kind = 'ai_data' ORDER BY created_at DESC LIMIT 1", ctx.user_id)
-    return {"configured": ctx.settings.copilot_enabled, "provider": "anthropic" if ctx.settings.copilot_enabled else None,
-            "model": ctx.settings.copilot_model or None, "consent": bool(consent and consent["granted"]),
-            "message": None if ctx.settings.copilot_enabled else
-            "The AI Copilot is not configured for this deployment (ANTHROPIC_API_KEY and QSTUDIO_COPILOT_MODEL are unset)."}
+    return {"configured": True, "mode": "local_knowledge", "provider": None, "model": None, "consent": None,
+            "message": "No external AI provider is connected. Knowledge Copilot uses verified Q-Studio documentation "
+                       "and authorised product data only."}
 
 
 @api("GET", "/api/v1/projects/{project_id}/copilot")
 def copilot_history(ctx: Ctx):
     with ctx.tx(readonly=True) as t:
         p = require_project(t, ctx.user_id, ctx.uuid_param("project_id"))
-        rows = t.fetch("""SELECT id, role, content, context, provider, model, created_at FROM copilot_messages
+        rows = t.fetch("""SELECT id, role, content, provider, model, created_at, legacy FROM copilot_messages
                           WHERE project_id = $1 AND user_id = $2 ORDER BY created_at""", p["id"], ctx.user_id)
-    return {"messages": rows}
+    return {"messages": rows, "legacy": True, "read_only": True,
+            "notice": "These conversations were produced by the former external AI integration. They are kept read-only "
+                      "and are not used by Knowledge Copilot."}
 
 
 @api("DELETE", "/api/v1/projects/{project_id}/copilot")
@@ -459,55 +453,15 @@ def copilot_clear(ctx: Ctx):
     with ctx.tx() as t:
         p = require_project(t, ctx.user_id, ctx.uuid_param("project_id"))
         n = t.execute("DELETE FROM copilot_messages WHERE project_id = $1 AND user_id = $2", p["id"], ctx.user_id)
+        audit(t, ctx, "copilot.legacy_deleted", target_type="project", target_id=p["id"], workspace_id=p["workspace_id"],
+              details={"deleted": n})
     return {"deleted": n}
 
 
-@api("POST", "/api/v1/projects/{project_id}/copilot", body=CopilotBody)
+@api("POST", "/api/v1/projects/{project_id}/copilot")
 def copilot_ask(ctx: Ctx):
-    import requests
-    s = ctx.settings
-    if not s.copilot_enabled:
-        raise ApiError(503, "copilot_not_configured", "The AI Copilot is not configured for this deployment.")
-    b: CopilotBody = ctx.body
-    with ctx.tx(readonly=True) as t:
-        p = require_project(t, ctx.user_id, ctx.uuid_param("project_id"))
-        consent = t.fetchone("SELECT granted FROM consents WHERE user_id = $1 AND kind = 'ai_data' ORDER BY created_at DESC LIMIT 1", ctx.user_id)
-        if not consent or not consent["granted"]:
-            raise ApiError(412, "consent_required", "Allow sending selected project context to the AI provider in Settings first.")
-        sent_context = []
-        if b.context.get("file_path"):
-            f = t.fetchone("SELECT * FROM project_files WHERE project_id = $1 AND path = $2 AND deleted_at IS NULL",
-                           p["id"], clean_path(b.context["file_path"]))
-            if f and f["content"] is not None:
-                sent_context.append(f"File {f['path']}:\n```\n{f['content'][:20000]}\n```")
-        if b.context.get("selection"):
-            sent_context.append(f"Selected code:\n```\n{str(b.context['selection'])[:8000]}\n```")
-        if b.context.get("circuit_id"):
-            c = t.fetchone("SELECT name, qsir FROM circuits WHERE id = $1::uuid AND project_id = $2", b.context["circuit_id"], p["id"])
-            if c:
-                sent_context.append(f"Circuit '{c['name']}' (OpenQASM 3):\n```\n{generate(Circuit.from_dict(c['qsir']), 'openqasm3').code}\n```")
-        history = t.fetch("""SELECT role, content FROM copilot_messages WHERE project_id = $1 AND user_id = $2
-                             ORDER BY created_at DESC LIMIT 10""", p["id"], ctx.user_id)[::-1]
-    msgs = [{"role": h["role"], "content": h["content"]} for h in history]
-    msgs.append({"role": "user", "content": "\n\n".join(sent_context + [b.message])})
-    r = requests.post("https://api.anthropic.com/v1/messages", timeout=60,
-                      headers={"x-api-key": s.anthropic_api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
-                      json={"model": s.copilot_model, "max_tokens": 1500, "system": SYSTEM_PROMPT, "messages": msgs})
-    if r.status_code != 200:
-        raise ApiError(502, "copilot_provider_error", f"The AI provider returned HTTP {r.status_code}")
-    answer = "".join(part.get("text", "") for part in r.json().get("content", []) if part.get("type") == "text")
-    with ctx.tx() as t:
-        meta = {"files": [b.context.get("file_path")] if b.context.get("file_path") else [],
-                "circuit_id": b.context.get("circuit_id"), "selection_chars": len(str(b.context.get("selection") or ""))}
-        t.execute("""INSERT INTO copilot_messages (project_id, workspace_id, user_id, role, content, context)
-                     VALUES ($1,$2,$3,'user',$4,$5)""", p["id"], p["workspace_id"], ctx.user_id, b.message, Json(meta))
-        t.execute("""INSERT INTO copilot_messages (project_id, workspace_id, user_id, role, content, context, provider, model)
-                     VALUES ($1,$2,$3,'assistant',$4,$5,'anthropic',$6)""", p["id"], p["workspace_id"], ctx.user_id, answer,
-                  Json({"ai_generated": True}), s.copilot_model)
-        t.execute("""INSERT INTO usage_records (organisation_id, workspace_id, user_id, meter, quantity)
-                     SELECT organisation_id, id, $2, 'ai_calls', 1 FROM workspaces WHERE id = $1""", p["workspace_id"], ctx.user_id)
-    return {"answer": answer, "ai_generated": True, "context_sent": meta,
-            "notice": "AI-generated suggestion. Review before use; it has not been executed or validated."}
+    raise ApiError(410, "legacy_copilot_disabled", "The external AI Copilot has been removed. Use Knowledge Copilot "
+                   "(/api/v1/knowledge-copilot/resolve), which works only from verified Q-Studio knowledge.")
 
 
 _ = (TEXT_EXT, activity)

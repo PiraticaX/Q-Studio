@@ -90,7 +90,7 @@ function Privacy() {
   const consent = (k: string) => data?.consents.find((c: any) => c.kind === k)?.granted;
   return <div className="stack xl">
     <Panel title="Consents"><div className="stack lg">
-      {[["marketing", "Product update emails"], ["ai_data", "Allow sending selected project context (files, circuits) to the configured AI provider when I use the Copilot"]].map(([k, label]) =>
+      {[["marketing", "Product update emails"], ["ai_data", "Legacy setting: allow sending project context to an external AI provider. No external AI provider is connected — Knowledge Copilot is fully local, so this setting has no effect"]].map(([k, label]) =>
         <label key={k} className="check"><input type="checkbox" checked={!!consent(k)} onChange={async (e) => { try { await post("/me/consents", { kind: k, granted: e.target.checked }); reload(); toast("ok", "Preference recorded"); } catch (x: any) { toast("err", x.message); } }} />{label}</label>)}
       <div className="meta">Each change is recorded with a timestamp and policy version.</div></div></Panel>
     <Panel title="Your data"><div className="stack lg"><p className="muted">Download your personal data (profile, preferences, consents, sessions, memberships and your audit history). Project content is exported per project.</p>

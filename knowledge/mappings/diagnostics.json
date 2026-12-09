@@ -1,0 +1,522 @@
+[
+ {
+  "code": "qsir_unrepresentable_api",
+  "title": "Framework API not representable in QSIR",
+  "match": {
+   "kind": "unsupported",
+   "pattern": "is not representable in QSIR"
+  },
+  "explanation": "The source calls a framework API (for example a QuantumCircuit or Circuit method, or a PennyLane template) that has no QSIR equivalent, so it was left out of the extracted circuit.",
+  "convertible": "no",
+  "runnable": "Only with Run natively, if the framework SDK is installed in the worker.",
+  "alternatives": [
+   "Express the operation with gates from the Q-Studio gate library",
+   "Use Run natively to execute the program unchanged"
+  ],
+  "aliases": [
+   "unsupported qiskit api",
+   "unsupported api"
+  ],
+  "keywords": [
+   "representable",
+   "qiskit",
+   "cirq",
+   "pennylane"
+  ],
+  "document_slug": "diagnostic-qsir-unrepresentable-api"
+ },
+ {
+  "code": "dynamic_control_unsupported",
+  "title": "Dynamic control flow not converted",
+  "match": {
+   "kind": "unsupported",
+   "pattern": "if_test|condition value|mid-circuit measurement|measure_active|classical target"
+  },
+  "explanation": "The construct depends on runtime classical control (if_test blocks, conditions on measured values) that the static converter cannot represent in this form.",
+  "convertible": "partial",
+  "runnable": "The local simulator supports simple classically conditioned gates written in supported form; hardware adapters accept terminal measurements only.",
+  "alternatives": [
+   "Use single-level conditions on a classical register with a static integer value",
+   "Build the circuit in the visual designer with classical conditions"
+  ],
+  "aliases": [
+   "dynamic control",
+   "if_test"
+  ],
+  "keywords": [
+   "if_test",
+   "dynamic",
+   "condition"
+  ],
+  "document_slug": "diagnostic-dynamic-control-unsupported"
+ },
+ {
+  "code": "measurement_form_unsupported",
+  "title": "Measurement or observable form not supported",
+  "match": {
+   "kind": "unsupported",
+   "pattern": "measurement is not supported|Pauli-product observables|operand sizes differ|measurement key"
+  },
+  "explanation": "The program measures in a way the converter does not extract (non-Pauli observables, mismatched measure() operands, or a reused measurement key).",
+  "convertible": "partial",
+  "runnable": "The rest of the circuit can run if partial execution is allowed; the measurement will differ from your program.",
+  "alternatives": [
+   "Use computational-basis measurements of individual qubits",
+   "Use Pauli-product expectation values"
+  ],
+  "aliases": [
+   "unsupported measurement",
+   "final measurement"
+  ],
+  "keywords": [
+   "measure",
+   "observable",
+   "expval"
+  ],
+  "document_slug": "diagnostic-measurement-form-unsupported"
+ },
+ {
+  "code": "operation_kept_as_source",
+  "title": "Operation kept as source only",
+  "match": {
+   "kind": "unsupported",
+   "pattern": "kept as source only|ctrl_state"
+  },
+  "explanation": "The operation (for example qml.adjoint of a template, mcx with more than two controls, or a ctrl_state argument) is recognised but not converted; it is kept in the source only.",
+  "convertible": "no",
+  "runnable": "Only with Run natively.",
+  "alternatives": [
+   "Decompose into supported gates (CCX supports two controls)"
+  ],
+  "aliases": [
+   "kept as source"
+  ],
+  "keywords": [
+   "mcx",
+   "adjoint",
+   "ctrl_state"
+  ],
+  "document_slug": "diagnostic-operation-kept-as-source"
+ },
+ {
+  "code": "not_statically_evaluable",
+  "title": "Value not statically evaluable",
+  "match": {
+   "kind": "unsupported",
+   "pattern": "not statically|statically resolvable|static integer|static integers|too large to unroll|not statically unrollable|unsupported (loop target|comprehension|subscript|slice|assignment target|constant|unary operator|circuit target)|for/else|statements are not statically supported"
+  },
+  "explanation": "Static analysis needs values known without running the program. This expression, loop, name or call depends on runtime values, so it could not be evaluated.",
+  "convertible": "no",
+  "runnable": "Only with Run natively.",
+  "alternatives": [
+   "Use literal constants or simple arithmetic on constants",
+   "Use range() loops with literal bounds",
+   "Use symbolic parameters for angles"
+  ],
+  "aliases": [
+   "not statically evaluable",
+   "dynamic python"
+  ],
+  "keywords": [
+   "static",
+   "loop",
+   "range",
+   "expression"
+  ],
+  "document_slug": "diagnostic-not-statically-evaluable"
+ },
+ {
+  "code": "symbolic_parameter_limitation",
+  "title": "Symbolic parameter limitation",
+  "match": {
+   "kind": "unsupported",
+   "pattern": "symbolic value|parameter expression|not numeric or symbolic"
+  },
+  "explanation": "The parameter expression uses an operation or value that Q-Studio cannot keep symbolic.",
+  "convertible": "no",
+  "runnable": "Bind the parameter to a number, or simplify the expression.",
+  "alternatives": [
+   "Use +, −, ×, ÷ and numeric constants on symbols",
+   "Bind values with parameter bindings"
+  ],
+  "aliases": [
+   "symbolic parameter"
+  ],
+  "keywords": [
+   "symbol",
+   "parameter",
+   "theta"
+  ],
+  "document_slug": "diagnostic-symbolic-parameter-limitation"
+ },
+ {
+  "code": "index_out_of_range",
+  "title": "Qubit or classical-bit index out of range",
+  "match": {
+   "kind": "unsupported",
+   "pattern": "out of range|not on the device|invalid qubit|register size"
+  },
+  "explanation": "An operation refers to a qubit, wire or classical bit that does not exist in the declared registers or device.",
+  "convertible": "no",
+  "runnable": "No — fix the index or the register size.",
+  "alternatives": [
+   "Declare larger registers",
+   "Use wires that exist on the qml.device"
+  ],
+  "aliases": [
+   "index out of range"
+  ],
+  "keywords": [
+   "index",
+   "range",
+   "wire"
+  ],
+  "document_slug": "diagnostic-index-out-of-range"
+ },
+ {
+  "code": "unrecognised_operation",
+  "title": "Unrecognised operation",
+  "match": {
+   "kind": "unsupported",
+   "pattern": "not a supported operation|not a recognised|not a cirq operation|not a cirq qubit|unexpected arguments|missing wires|unsupported QuantumCircuit signature"
+  },
+  "explanation": "The call is not one of the framework operations the converter recognises, or it was called with unexpected arguments.",
+  "convertible": "no",
+  "runnable": "Only with Run natively.",
+  "alternatives": [
+   "Use gates listed in the Q-Studio gate library"
+  ],
+  "aliases": [
+   "unrecognised operation",
+   "unknown gate"
+  ],
+  "keywords": [
+   "operation",
+   "gate",
+   "arguments"
+  ],
+  "document_slug": "diagnostic-unrecognised-operation"
+ },
+ {
+  "code": "openqasm_unsupported_statement",
+  "title": "OpenQASM statement outside the supported subset",
+  "match": {
+   "kind": "unsupported",
+   "framework": "openqasm",
+   "pattern": "."
+  },
+  "explanation": "The OpenQASM statement is malformed or uses a feature outside the subset Q-Studio parses.",
+  "convertible": "partial",
+  "runnable": "The remaining statements can run if partial execution is allowed.",
+  "alternatives": [
+   "Use standard gate calls, qubit/bit declarations, measure, reset, barrier and simple if statements"
+  ],
+  "aliases": [
+   "malformed openqasm",
+   "why is this openqasm unsupported",
+   "openqasm unsupported"
+  ],
+  "keywords": [
+   "openqasm",
+   "qasm",
+   "statement"
+  ],
+  "document_slug": "diagnostic-openqasm-unsupported-statement"
+ },
+ {
+  "code": "unsupported_construct",
+  "title": "Unsupported construct",
+  "match": {
+   "kind": "unsupported",
+   "pattern": "."
+  },
+  "explanation": "The converter could not represent this construct; the reason is shown with the diagnostic.",
+  "convertible": "no",
+  "runnable": "Only with Run natively, or allow partial execution knowing the circuit differs from your program.",
+  "alternatives": [],
+  "aliases": [
+   "unsupported construct"
+  ],
+  "keywords": [
+   "unsupported"
+  ],
+  "document_slug": "diagnostic-unsupported-construct"
+ },
+ {
+  "code": "python_syntax_error",
+  "title": "Python syntax error",
+  "match": {
+   "kind": "warning",
+   "pattern": "^Python syntax error"
+  },
+  "explanation": "The file is not valid Python, so nothing could be analysed.",
+  "convertible": "no",
+  "runnable": "No — fix the syntax error first.",
+  "alternatives": [],
+  "aliases": [
+   "syntax error"
+  ],
+  "keywords": [
+   "syntax"
+  ],
+  "document_slug": "diagnostic-python-syntax-error"
+ },
+ {
+  "code": "framework_not_detected",
+  "title": "No supported framework detected",
+  "match": {
+   "kind": "warning",
+   "pattern": "^Could not detect a supported framework"
+  },
+  "explanation": "The source does not import Qiskit, Cirq or PennyLane and is not OpenQASM.",
+  "convertible": "no",
+  "runnable": "Run natively executes it as plain Python.",
+  "alternatives": [
+   "Select the framework explicitly"
+  ],
+  "aliases": [
+   "framework not detected"
+  ],
+  "keywords": [
+   "framework",
+   "import"
+  ],
+  "document_slug": "diagnostic-framework-not-detected"
+ },
+ {
+  "code": "no_static_circuit",
+  "title": "No statically identifiable circuit",
+  "match": {
+   "kind": "warning",
+   "pattern": "^No statically identifiable"
+  },
+  "explanation": "The framework was detected but no circuit could be built without running the code.",
+  "convertible": "no",
+  "runnable": "Run natively.",
+  "alternatives": [
+   "Build the circuit at module level with literal arguments"
+  ],
+  "aliases": [
+   "no circuit found"
+  ],
+  "keywords": [
+   "circuit",
+   "static"
+  ],
+  "document_slug": "diagnostic-no-static-circuit"
+ },
+ {
+  "code": "multiple_circuits_found",
+  "title": "Several circuits found",
+  "match": {
+   "kind": "warning",
+   "pattern": "QuantumCircuit objects found|QNodes found"
+  },
+  "explanation": "The file defines several circuits (or QNodes); Q-Studio converted the one named in the warning.",
+  "convertible": "yes",
+  "runnable": "Yes, for the selected circuit.",
+  "alternatives": [
+   "Keep one circuit per file to make the choice explicit"
+  ],
+  "aliases": [
+   "multiple circuits",
+   "multiple qnodes"
+  ],
+  "keywords": [
+   "multiple"
+  ],
+  "document_slug": "diagnostic-multiple-circuits-found"
+ },
+ {
+  "code": "pennylane_device_missing",
+  "title": "No PennyLane device declared",
+  "match": {
+   "kind": "warning",
+   "pattern": "^No qml.device found"
+  },
+  "explanation": "Wires were inferred from the operations because no qml.device was found.",
+  "convertible": "yes",
+  "runnable": "Yes; check the inferred wire count.",
+  "alternatives": [
+   "Declare qml.device with wires"
+  ],
+  "aliases": [
+   "no device"
+  ],
+  "keywords": [
+   "device",
+   "wires"
+  ],
+  "document_slug": "diagnostic-pennylane-device-missing"
+ },
+ {
+  "code": "openqasm_no_qreg",
+  "title": "No quantum register declared",
+  "match": {
+   "kind": "warning",
+   "pattern": "^No quantum register declared"
+  },
+  "explanation": "The OpenQASM program declares no qubits, so no circuit exists.",
+  "convertible": "no",
+  "runnable": "No.",
+  "alternatives": [
+   "Declare qreg q[n]; (OpenQASM 2) or qubit[n] q; (OpenQASM 3)"
+  ],
+  "aliases": [
+   "no qreg"
+  ],
+  "keywords": [
+   "qreg",
+   "qubit"
+  ],
+  "document_slug": "diagnostic-openqasm-no-qreg"
+ },
+ {
+  "code": "unbound_parameter",
+  "title": "Unbound symbolic parameter",
+  "match": {
+   "kind": "warning",
+   "pattern": "need values before execution|^Unbound parameter"
+  },
+  "explanation": "The circuit uses symbolic parameters without values. Simulation and hardware submission need numeric bindings.",
+  "convertible": "yes",
+  "runnable": "After binding values (parameter bindings).",
+  "alternatives": [
+   "Provide parameter_bindings when running"
+  ],
+  "aliases": [
+   "unbound parameter"
+  ],
+  "keywords": [
+   "symbol",
+   "binding",
+   "theta"
+  ],
+  "document_slug": "diagnostic-unbound-parameter"
+ },
+ {
+  "code": "extracted_circuit_invalid",
+  "title": "Extracted circuit is invalid",
+  "match": {
+   "kind": "warning",
+   "pattern": "^Extracted circuit is invalid|qubit|clbit|Classical bit|out of range"
+  },
+  "explanation": "A circuit was extracted but failed QSIR validation (for example a gate with the wrong number of qubits).",
+  "convertible": "no",
+  "runnable": "No — fix the reported problem.",
+  "alternatives": [],
+  "aliases": [
+   "invalid circuit"
+  ],
+  "keywords": [
+   "invalid",
+   "validation"
+  ],
+  "document_slug": "diagnostic-extracted-circuit-invalid"
+ },
+ {
+  "code": "export_condition_not_expressible",
+  "title": "Classical condition not expressible in the export target",
+  "match": {
+   "kind": "generator_warning",
+   "pattern": "Condition|classical control|classical condition"
+  },
+  "explanation": "The generated code omits or changes a classical condition because the target language cannot express it in that form.",
+  "convertible": "partial",
+  "runnable": "The QSIR circuit still runs locally; the exported code differs.",
+  "alternatives": [
+   "Export to OpenQASM 3 or Qiskit, which support more condition forms"
+  ],
+  "aliases": [
+   "condition not emitted"
+  ],
+  "keywords": [
+   "condition",
+   "export"
+  ],
+  "document_slug": "diagnostic-export-condition-not-expressible"
+ },
+ {
+  "code": "export_gate_unmapped",
+  "title": "Gate has no mapping in the export target",
+  "match": {
+   "kind": "generator_warning",
+   "pattern": "has no .* mapping"
+  },
+  "explanation": "The target framework has no direct equivalent for this gate, so the generated code does not contain it as written.",
+  "convertible": "partial",
+  "runnable": "The QSIR circuit still runs locally.",
+  "alternatives": [
+   "Export to a target that supports the gate",
+   "Decompose the gate in the designer"
+  ],
+  "aliases": [
+   "gate unmapped"
+  ],
+  "keywords": [
+   "mapping",
+   "export"
+  ],
+  "document_slug": "diagnostic-export-gate-unmapped"
+ },
+ {
+  "code": "export_qasm2_symbols",
+  "title": "OpenQASM 2 cannot hold free parameters",
+  "match": {
+   "kind": "generator_warning",
+   "pattern": "OpenQASM 2 has no free parameters"
+  },
+  "explanation": "OpenQASM 2 has no free parameters, so symbols were substituted as described in the warning.",
+  "convertible": "partial",
+  "runnable": "Yes, with the substituted values.",
+  "alternatives": [
+   "Export to OpenQASM 3, which supports input parameters"
+  ],
+  "aliases": [
+   "qasm2 parameters"
+  ],
+  "keywords": [
+   "qasm2",
+   "symbol"
+  ],
+  "document_slug": "diagnostic-export-qasm2-symbols"
+ },
+ {
+  "code": "conversion_warning",
+  "title": "Conversion warning",
+  "match": {
+   "kind": "warning",
+   "pattern": "."
+  },
+  "explanation": "A conversion warning without a more specific classification; the message is shown verbatim.",
+  "convertible": "yes",
+  "runnable": "Check the message before relying on the circuit.",
+  "alternatives": [],
+  "aliases": [
+   "conversion warning"
+  ],
+  "keywords": [
+   "warning"
+  ],
+  "document_slug": "diagnostic-conversion-warning"
+ },
+ {
+  "code": "export_warning",
+  "title": "Code generation warning",
+  "match": {
+   "kind": "generator_warning",
+   "pattern": "."
+  },
+  "explanation": "A code-generation warning without a more specific classification; the message is shown verbatim.",
+  "convertible": "partial",
+  "runnable": "The QSIR circuit still runs locally.",
+  "alternatives": [],
+  "aliases": [
+   "export warning"
+  ],
+  "keywords": [
+   "export"
+  ],
+  "document_slug": "diagnostic-export-warning"
+ }
+]

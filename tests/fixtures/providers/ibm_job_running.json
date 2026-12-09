@@ -1,0 +1,8 @@
+{
+  "id": "d1fixturejob",
+  "backend": "ibm_fixture_a",
+  "status": "Running",
+  "state": {
+    "status": "Running"
+  }
+}

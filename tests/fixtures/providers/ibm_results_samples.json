@@ -1,0 +1,25 @@
+{
+  "results": [
+    {
+      "data": {
+        "c": {
+          "samples": [
+            "0x0",
+            "0x3",
+            "0x3",
+            "0x0",
+            "0x3",
+            "0x1"
+          ],
+          "num_bits": 2
+        }
+      },
+      "metadata": {
+        "circuit_metadata": {}
+      }
+    }
+  ],
+  "metadata": {
+    "version": 2
+  }
+}

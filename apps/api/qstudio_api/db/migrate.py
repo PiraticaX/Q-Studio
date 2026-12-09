@@ -95,7 +95,12 @@ def verify(dsn: str) -> bool:
                   "experiments", "execution_jobs", "job_events", "execution_results", "execution_logs",
                   "visualisations", "datasets", "comments", "project_activity", "copilot_messages",
                   "provider_credentials", "backend_configurations", "notifications", "audit_logs",
-                  "subscriptions", "invoices", "usage_records"}
+                  "subscriptions", "invoices", "usage_records",
+                  # v1.1 (0008)
+                  "result_collection_attempts", "provider_backend_snapshots", "provider_rate_cards",
+                  "cost_estimates", "budgets",
+                  # v1.1 (0009)
+                  "knowledge_copilot_feedback"}
         for name, rls in rows:
             if name in tenant and not rls:
                 print(f"FAIL  RLS disabled on tenant table {name}")

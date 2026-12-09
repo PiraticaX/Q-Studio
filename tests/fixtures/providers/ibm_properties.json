@@ -1,0 +1,87 @@
+{
+  "backend_name": "ibm_fixture_a",
+  "last_update_date": "2026-12-01T06:00:00Z",
+  "qubits": [
+    [
+      {
+        "name": "T1",
+        "unit": "us",
+        "value": 210.5
+      },
+      {
+        "name": "T2",
+        "unit": "us",
+        "value": 140.2
+      },
+      {
+        "name": "readout_error",
+        "unit": "",
+        "value": 0.012
+      },
+      {
+        "name": "frequency",
+        "unit": "GHz",
+        "value": 4.9
+      }
+    ],
+    [
+      {
+        "name": "T1",
+        "unit": "us",
+        "value": 180.0
+      },
+      {
+        "name": "T2",
+        "unit": "us",
+        "value": 95.0
+      },
+      {
+        "name": "readout_error",
+        "unit": "",
+        "value": 0.02
+      }
+    ]
+  ],
+  "gates": [
+    {
+      "gate": "sx",
+      "qubits": [
+        0
+      ],
+      "parameters": [
+        {
+          "name": "gate_error",
+          "unit": "",
+          "value": 0.0002
+        }
+      ]
+    },
+    {
+      "gate": "sx",
+      "qubits": [
+        1
+      ],
+      "parameters": [
+        {
+          "name": "gate_error",
+          "unit": "",
+          "value": 0.0004
+        }
+      ]
+    },
+    {
+      "gate": "ecr",
+      "qubits": [
+        0,
+        1
+      ],
+      "parameters": [
+        {
+          "name": "gate_error",
+          "unit": "",
+          "value": 0.007
+        }
+      ]
+    }
+  ]
+}

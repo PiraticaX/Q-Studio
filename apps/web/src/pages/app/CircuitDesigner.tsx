@@ -10,6 +10,8 @@ import { CircuitView } from "../../circuit/CircuitView";
 import { CircuitDoc, GateInfo, PALETTE, compact, evalParam, freeSymbols, fromQsir, newId, occupied, toQsir, fmtParam, Op } from "../../circuit/model";
 import { CodeEditor } from "../../components/CodeEditor";
 import { Histogram, BlochSphere } from "../../viz/quantum";
+import { HardwareRunModal } from "../../components/HardwareRun";
+import { KnowledgeButton } from "../../components/KnowledgePanel";
 
 const CONTROLS: Record<string, number> = { cx: 1, cy: 1, cz: 1, ch: 1, crx: 1, cry: 1, crz: 1, cp: 1, ccx: 2, cswap: 1 };
 const TERMINAL = ["succeeded", "failed", "cancelled", "timed_out", "unknown"];
@@ -34,7 +36,7 @@ export function CircuitDesigner({ circuitId }: { circuitId: string }) {
   const [pending, setPending] = useState<{ gate: string; qubits: number[]; col: number } | null>(null);
   const [validation, setValidation] = useState<any>(null); const [saving, setSaving] = useState(false); const [savedHash, setSavedHash] = useState<string | null>(null);
   const [right, setRight] = useState<"inspect" | "code" | "run">("inspect"); const [codeTarget, setCodeTarget] = useState("qiskit"); const [code, setCode] = useState<any>(null);
-  const [job, setJob] = useState<any>(null); const [result, setResult] = useState<any>(null); const [runCfg, setRunCfg] = useState({ shots: 1024, seed: "", backend: "statevector" });
+  const [job, setJob] = useState<any>(null); const [result, setResult] = useState<any>(null); const [runCfg, setRunCfg] = useState({ shots: 1024, seed: "", backend: "statevector" }); const [hwOpen, setHwOpen] = useState(false);
   const [history, setHistory] = useState(false);
   const gmap: Record<string, GateInfo> = useMemo(() => Object.fromEntries((gates.data?.gates || []).map((g: GateInfo) => [g.name, g])), [gates.data]);
 
@@ -128,6 +130,7 @@ export function CircuitDesigner({ circuitId }: { circuitId: string }) {
         <Button size="sm" variant="ghost" icon={<LuRedo2 size={14} />} disabled={!h.canRedo} onClick={h.redo} aria-label="Redo (Ctrl+Shift+Z)" title="Redo" />
         <Button size="sm" icon={<LuHistory size={14} />} onClick={() => setHistory(true)}>History</Button>
         <ExportMenu circuitId={circuitId} name={c.name} />
+        <KnowledgeButton kind="circuit" label="Knowledge" context={{ circuit_id: circuitId, ...(selected && !dirty ? { selected_gate_index: (toQsir(c).operations as any[]).findIndex((o: any) => o.id === selected) } : {}) }} />
         <Button size="sm" icon={<LuPlay size={14} />} onClick={run}>Simulate</Button>
         <Button size="sm" variant="primary" icon={<LuSave size={14} />} loading={saving} disabled={!canEdit} onClick={save}>Save</Button></div>
     </div>
@@ -192,6 +195,7 @@ export function CircuitDesigner({ circuitId }: { circuitId: string }) {
               <Field label="Seed"><input className="input mono" placeholder="random" value={runCfg.seed} onChange={(e) => setRunCfg({ ...runCfg, seed: e.target.value.replace(/\D/g, "") })} /></Field></div>
             <Seg value={runCfg.backend} onChange={(v) => setRunCfg({ ...runCfg, backend: v })} options={[{ id: "statevector", label: "Statevector" }, { id: "density_matrix", label: "Density matrix" }]} />
             <Button variant="primary" icon={<LuPlay size={14} />} onClick={run} disabled={!!job && !TERMINAL.includes(job.status) || !!unbound.length}>Simulate</Button>
+            <Button onClick={() => setHwOpen(true)} disabled={!!unbound.length || !validation?.valid}>Run on hardware…</Button>
             {unbound.length > 0 && <Notice tone="warn">Bind parameters {unbound.join(", ")} first.</Notice>}
             {job && <div className="row"><StatusBadge status={job.status} />{job.runtime_ms != null && <span className="meta">{Number(job.runtime_ms).toFixed(1)} ms</span>}
               <Link className="link meta" to={`/app/projects/${data.circuit.project_id}/jobs/${job.id}`}>Full results</Link></div>}
@@ -202,6 +206,7 @@ export function CircuitDesigner({ circuitId }: { circuitId: string }) {
         </div></aside>
     </div>
     {history && <VersionHistory circuitId={circuitId} onClose={() => setHistory(false)} onLoad={(q) => { h.set(() => fromQsir(q)); setHistory(false); toast("info", "Version loaded into the editor — save to make it current"); }} />}
+    {hwOpen && <HardwareRunModal projectId={data.circuit.project_id} qsir={toQsir(c)} name={c.name} onClose={() => setHwOpen(false)} />}
   </div>;
 }
 

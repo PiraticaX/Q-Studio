@@ -1,0 +1,8 @@
+{
+  "id": "d1fixturejob",
+  "status": "Failed",
+  "state": {
+    "status": "Failed",
+    "reason": "Circuit exceeds backend limits"
+  }
+}

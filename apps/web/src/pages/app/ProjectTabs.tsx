@@ -1,5 +1,6 @@
 // Project tabs: circuits, runs, experiments (compare), plot studio, datasets, activity/comments, settings.
 import React, { useMemo, useState } from "react";
+import { KnowledgeButton } from "../../components/KnowledgePanel";
 import { LuPlus, LuDownload, LuGitBranch, LuRotateCcw, LuTrash2, LuSave, LuUserPlus, LuMessageSquare, LuWaypoints, LuChartLine, LuDatabase, LuUpload } from "react-icons/lu";
 import { del, download, get, patch, post, put, ago, bytes, fmtDate } from "../../lib/api";
 import { Link, useNavigate } from "../../lib/router";
@@ -78,7 +79,8 @@ export function ExperimentsTab({ project }: { project: any }) {
         <table className="table"><thead><tr><th>Run</th><th>Status</th><th>Backend</th><th>Seed</th><th>Circuit hash</th></tr></thead><tbody>{exp.data.jobs.map((j: any) =>
           <tr key={j.id} className="clickable" onClick={() => nav(`/app/projects/${project.id}/jobs/${j.id}`)}><td className="mono">{j.id.slice(0, 8)}</td><td><StatusBadge status={j.status} /></td>
             <td className="meta">{j.backend}</td><td className="num">{j.result_summary?.seed ?? j.seed ?? "—"}</td><td className="mono meta">{(j.circuit_hash || "—").slice(7, 19)}</td></tr>)}</tbody></table>
-        <div className="row"><Button disabled={exp.data.jobs.length < 2} onClick={() => nav(`/app/compare?jobs=${exp.data.jobs.slice(0, 6).map((j: any) => j.id).join(",")}`)}>Compare runs</Button></div></div>}</Panel>
+        <div className="row"><Button disabled={exp.data.jobs.length < 2} onClick={() => nav(`/app/compare?jobs=${exp.data.jobs.slice(0, 6).map((j: any) => j.id).join(",")}`)}>Compare runs</Button>
+          <KnowledgeButton kind="experiment" context={{ experiment_id: open }} /></div></div>}</Panel>
     </div>
     {creating && <Modal title="New experiment" onClose={() => setCreating(false)} footer={<><Button onClick={() => setCreating(false)}>Cancel</Button>
       <Button variant="primary" onClick={async () => { try { await post(`/projects/${project.id}/experiments`, f); toast("ok", "Experiment created"); setCreating(false); reload(); } catch (e: any) { toast("err", e.message); } }}>Create</Button></>}>

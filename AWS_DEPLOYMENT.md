@@ -315,13 +315,9 @@ Put the ID and secret in the `integrations` secret (§19) and restart the API. W
    Signatures are verified. Subscriptions become `active` only from a verified provider event, never from the browser.
 4. Plan prices in `plans` are `NULL` until set by migration or by an administrator. Paid plans without prices are shown as "contact us".
 
-## 30. AI Copilot (optional)
+## 30. Knowledge Copilot (no configuration)
 
-Copilot needs both of the following:
-- `ANTHROPIC_API_KEY` in `integrations`.
-- An environment variable `QSTUDIO_COPILOT_MODEL=<model-id>` on the API task. Add it to `local.common_env` in `modules/platform/ecs.tf`, or use a task-definition override.
-
-Each user must also give consent in the app. Without credentials, the Copilot panel states that it is not configured.
+From v1.1 the Copilot is the fully local Knowledge Copilot: it needs no AI provider, key or outbound network access. The API indexes `knowledge/` at start-up. `ANTHROPIC_API_KEY` (in `integrations`) and `QSTUDIO_COPILOT_MODEL` are no longer read; leave the key as `""` (the secret's JSON shape is kept so existing task definitions keep working) and remove it in a later infrastructure change.
 
 ## 31. Quantum providers
 

@@ -40,7 +40,7 @@ Every arrow from Q-Studio to an external service is optional. Without credential
 | Component | Responsibility | Key modules |
 |---|---|---|
 | **Web** | Public site, auth flows, IDE, circuit designer, visualisation, labs, settings, admin. No secrets, no build-time env | `apps/web/src/pages`, `viz/`, `circuit/` |
-| **API** | Authentication, sessions/API keys, RBAC, tenancy, projects/files/versions, conversion (static), job submission, results, billing, exports, Copilot proxy | `apps/api/qstudio_api/routes/*`, `http.py`, `services/*` |
+| **API** | Authentication, sessions/API keys, RBAC, tenancy, projects/files/versions, conversion (static), job submission, results, billing, exports, Knowledge Copilot (local) | `apps/api/qstudio_api/routes/*`, `http.py`, `services/*` |
 | **Worker** | Claims jobs, runs them in a sandbox (local engine or user code), talks to providers, stores logs/results, accounts usage | `apps/worker/qstudio_worker/*` |
 | **Quantum core** | QSIR, simulator, parsers, generators, algorithms, provider adapters. Pure library shared by API and worker | `packages/quantum-core/qstudio_quantum` |
 | **PostgreSQL** | System of record, RLS tenant isolation, job queue (`SKIP LOCKED`), notifications | `database/migrations` |
@@ -164,6 +164,49 @@ sequenceDiagram
 ```
 
 Clients follow progress through `GET /api/v1/jobs/{id}/events` (Server-Sent Events) or by polling.
+
+### 5.1 Provider (hardware) jobs — v1.1
+
+Provider jobs are a database-driven state machine; no worker blocks for the life of a hardware job.
+
+```mermaid
+stateDiagram-v2
+  [*] --> queued: preflight, estimate, budget (rows locked)
+  queued --> failed: budget_rejected
+  queued --> provisioning: worker with role "provider" claims
+  provisioning --> compiling: submission_started_at written (write-once)
+  compiling --> submitted: provider accepted (provider_job_id stored)
+  compiling --> failed: provider rejected (never retried)
+  compiling --> unknown: outcome unknown (network / worker loss)
+  submitted --> running: poll (next_poll_at lease)
+  running --> collecting: provider completed
+  collecting --> succeeded: results retrieved + validated (qstudio.result/1)
+  collecting --> unknown: retrieval failed (result_state = retrieval_failed)
+  unknown --> collecting: user "Retry result retrieval" (no resubmission)
+  submitted --> cancelled: cancel accepted by provider
+  running --> failed: provider failure
+```
+
+* `claim()` never picks a job that has a provider job id or a submission marker.
+* `claim_provider_poll()` leases due jobs with `FOR UPDATE SKIP LOCKED` and `next_poll_at = now() + lease`; a crashed worker's job is picked up after the lease.
+* `result_collection_attempts` has a unique partial index on in-progress attempts per job, so duplicate collection is impossible even across workers.
+* A trigger makes run provenance immutable after submission (spec, hashes, shots, seed, provider, backend, owner) and the provider job id, environment and submission marker write-once; stored results cannot be updated.
+* Workers run `simulation`, `provider` or both (`QSTUDIO_WORKER_ROLES`).
+
+## 5.2 Knowledge Copilot (v1.1)
+
+```mermaid
+flowchart LR
+  K[knowledge/*.md + mappings/*.json] -->|validate, hash, upsert| I[(knowledge_documents\ntsvector + GIN)]
+  U[UI chips / question] -->|ids + query| R[POST /knowledge-copilot/resolve]
+  R --> N[intent detection\nfixed vocabulary]
+  N --> C[composer: templates]
+  C -->|RLS + require_project| D[(circuits, jobs, events,\nresults, snapshots)]
+  C -->|full-text search| I
+  C --> A[answer: facts, sections,\nevidence, limitations]
+```
+
+No network clients, model calls or embeddings exist on this path. Private project data is resolved per request after permission checks and never enters the global index.
 
 ## 6. Results, visualisation and theming
 

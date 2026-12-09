@@ -1,0 +1,11 @@
+{
+  "id": "d1fixturejob",
+  "backend": "ibm_fixture_a",
+  "status": "Completed",
+  "state": {
+    "status": "Completed"
+  },
+  "usage": {
+    "quantum_seconds": 3
+  }
+}

@@ -1,0 +1,9 @@
+# Optional provider SDKs for workers running the "provider" role (QSTUDIO_WORKER_ROLES).
+# Amazon Braket uses boto3 for every call; IBM Quantum uses REST for discovery, status, calibration,
+# results and cancellation, and needs qiskit + qiskit-ibm-runtime only to transpile and submit ISA
+# circuits. These were NOT installable in the v1.1 development sandbox (no package network): adapters
+# were verified against recorded-shape contract fixtures only. Pin, install and run a live smoke test
+# with your own accounts before relying on hardware execution (see docs/HARDWARE_PROVIDERS.md).
+boto3>=1.35,<2
+qiskit==1.4.2
+qiskit-ibm-runtime==0.38.0

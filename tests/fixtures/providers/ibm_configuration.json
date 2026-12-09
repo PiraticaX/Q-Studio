@@ -1,0 +1,28 @@
+{
+  "backend_name": "ibm_fixture_a",
+  "n_qubits": 127,
+  "simulator": false,
+  "basis_gates": [
+    "ecr",
+    "id",
+    "rz",
+    "sx",
+    "x"
+  ],
+  "max_shots": 100000,
+  "max_experiments": 300,
+  "coupling_map": [
+    [
+      0,
+      1
+    ],
+    [
+      1,
+      2
+    ],
+    [
+      2,
+      3
+    ]
+  ]
+}

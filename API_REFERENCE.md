@@ -36,9 +36,11 @@ Job status values: `draft`, `validating`, `queued`, `provisioning`, `compiling`,
 * [Authentication](#authentication) — 17 endpoints
 * [Account](#account) — 13 endpoints
 * [Circuits & conversion](#circuits--conversion) — 12 endpoints
-* [Jobs, results & experiments](#jobs-results--experiments) — 14 endpoints
+* [Jobs, results & experiments](#jobs-results--experiments) — 15 endpoints
 * [Projects & files](#projects--files) — 24 endpoints
-* [Providers, billing, import/export, Copilot](#providers-billing-importexport-copilot) — 19 endpoints
+* [Providers, billing, import/export, Copilot](#providers-billing-importexport-copilot) — 18 endpoints
+* [hardware](#hardware) — 12 endpoints
+* [knowledge](#knowledge) — 8 endpoints
 * [Studio (plots, datasets, algorithms, dashboard, health)](#studio-plots-datasets-algorithms-dashboard-health) — 16 endpoints
 * [Organisations & workspaces](#organisations--workspaces) — 15 endpoints
 
@@ -400,6 +402,7 @@ Request body (`JobBody`):
 | `idempotency_key` | string \| null |  | default `null` |
 | `confirm_hardware` | boolean |  | default `false` |
 | `timeout_seconds` | integer \| null |  | default `null` |
+| `estimated_seconds` | number \| null |  | default `null` |
 
 ### `GET /api/v1/projects/{project_id}/jobs`
 
@@ -408,6 +411,12 @@ Request body (`JobBody`):
 ### `GET /api/v1/jobs/{job_id}`
 
 * auth: session or API key
+
+### `POST /api/v1/jobs/{job_id}/collect`
+
+Retry result retrieval for a provider job whose results could not be collected.
+
+* auth: session or API key · CSRF required for sessions · API-key scope: `jobs`
 
 ### `GET /api/v1/jobs/{job_id}/result`
 
@@ -423,7 +432,15 @@ Request body (`JobBody`):
 
 ### `POST /api/v1/jobs/{job_id}/rerun`
 
+Re-run a job as a new job. Hardware re-runs need fresh explicit confirmation (never automatic).
+
 * auth: session or API key · CSRF required for sessions · API-key scope: `jobs`
+
+Request body (`RerunBody`):
+
+| Field | Type | Required | Constraints / default |
+|---|---|---|---|
+| `confirm_hardware` | boolean |  | default `false` |
 
 ### `GET /api/v1/jobs/{job_id}/events`
 
@@ -469,6 +486,8 @@ Request body (`ExperimentPatch`):
 | `tags` | array \| null |  | default `null` |
 
 ### `GET /api/v1/compare`
+
+Comparison report across local ideal, noisy, GPU, provider-simulator and hardware runs.
 
 * auth: session or API key
 
@@ -668,10 +687,6 @@ Request body (`CredentialBody`):
 
 * auth: session or API key · CSRF required for sessions
 
-### `GET /api/v1/provider-connections/{cred_id}/backends`
-
-* auth: session or API key
-
 ### `POST /api/v1/provider-connections/{cred_id}/rotate`
 
 * auth: session or API key · CSRF required for sessions
@@ -744,12 +759,178 @@ Request body (`ImportBody`):
 
 * auth: session or API key · CSRF required for sessions
 
-Request body (`CopilotBody`):
+## hardware
+
+### `GET /api/v1/provider-connections/{cred_id}/backends`
+
+Latest stored discovery snapshot per backend (no provider call).
+
+* auth: session or API key
+
+### `POST /api/v1/provider-connections/{cred_id}/backends/refresh`
+
+Live backend discovery; each backend is stored as a timestamped snapshot.
+
+* auth: session or API key · CSRF required for sessions · API-key scope: `jobs`
+
+### `GET /api/v1/provider-connections/{cred_id}/backend`
+
+* auth: session or API key
+
+### `POST /api/v1/provider-connections/{cred_id}/backend/refresh`
+
+Fetch backend details or a calibration snapshot from the provider and store it.
+
+* auth: session or API key · CSRF required for sessions · API-key scope: `jobs`
+
+Request body (`RefreshBody`):
 
 | Field | Type | Required | Constraints / default |
 |---|---|---|---|
-| `message` | string | yes | minLength=1, maxLength=8000 |
-| `context` | object |  |  |
+| `backend` | string | yes | minLength=1, maxLength=500 |
+| `kind` | `details` \| `calibration` |  | default `"details"` |
+
+### `GET /api/v1/workspaces/{ws_id}/rate-cards`
+
+* auth: session or API key
+
+### `POST /api/v1/workspaces/{ws_id}/rate-cards`
+
+* auth: session or API key · CSRF required for sessions
+
+Request body (`RateCardBody`):
+
+| Field | Type | Required | Constraints / default |
+|---|---|---|---|
+| `provider_id` | string | yes | minLength=1, maxLength=64 |
+| `backend_pattern` | string |  | minLength=1, maxLength=500, default `"*"` |
+| `currency` | string | yes |  |
+| `per_task` | number \| string |  | default `"0"` |
+| `per_shot` | number \| string |  | default `"0"` |
+| `per_second` | number \| string |  | default `"0"` |
+| `source_url` | string | yes | minLength=8, maxLength=1000 |
+| `effective_from` | string | yes |  |
+| `note` | string |  | maxLength=2000, default `""` |
+
+### `DELETE /api/v1/rate-cards/{card_id}`
+
+* auth: session or API key · CSRF required for sessions
+
+### `GET /api/v1/workspaces/{ws_id}/budgets`
+
+* auth: session or API key
+
+### `POST /api/v1/workspaces/{ws_id}/budgets`
+
+* auth: session or API key · CSRF required for sessions
+
+Request body (`BudgetBody`):
+
+| Field | Type | Required | Constraints / default |
+|---|---|---|---|
+| `name` | string | yes | minLength=1, maxLength=120 |
+| `project_id` | string \| null |  | default `null` |
+| `amount_limit` | number \| string | yes |  |
+| `currency` | string | yes |  |
+| `period` | `month` \| `all_time` |  | default `"month"` |
+| `hard_limit` | boolean |  | default `true` |
+| `allow_unestimated` | boolean |  | default `false` |
+
+### `PATCH /api/v1/budgets/{budget_id}`
+
+* auth: session or API key · CSRF required for sessions
+
+Request body (`BudgetPatch`):
+
+| Field | Type | Required | Constraints / default |
+|---|---|---|---|
+| `name` | string \| null |  | default `null` |
+| `amount_limit` | number \| string \| null |  | default `null` |
+| `hard_limit` | boolean \| null |  | default `null` |
+| `allow_unestimated` | boolean \| null |  | default `null` |
+
+### `DELETE /api/v1/budgets/{budget_id}`
+
+* auth: session or API key · CSRF required for sessions
+
+### `POST /api/v1/projects/{project_id}/hardware/estimate`
+
+Preflight for a hardware run: estimate, budget evaluation and backend snapshot freshness (no provider call).
+
+* auth: session or API key · CSRF required for sessions
+
+Request body (`EstimateBody`):
+
+| Field | Type | Required | Constraints / default |
+|---|---|---|---|
+| `provider_id` | string | yes |  |
+| `backend` | string | yes | minLength=1, maxLength=500 |
+| `shots` | integer | yes | minimum=1, maximum=1000000 |
+| `credential_id` | string \| null |  | default `null` |
+| `estimated_seconds` | number \| null |  | default `null` |
+
+## knowledge
+
+### `GET /api/v1/knowledge-copilot/status`
+
+* auth: session or API key
+
+### `GET /api/v1/knowledge-copilot/categories`
+
+* auth: session or API key
+
+### `GET /api/v1/knowledge-copilot/search`
+
+* auth: session or API key
+
+### `GET /api/v1/knowledge-copilot/articles/{slug}`
+
+* auth: session or API key
+
+### `POST /api/v1/knowledge-copilot/resolve`
+
+* auth: session or API key · CSRF required for sessions
+
+Request body (`ResolveBody`):
+
+| Field | Type | Required | Constraints / default |
+|---|---|---|---|
+| `intent` | `EXPLAIN_CIRCUIT` \| `EXPLAIN_GATE` \| `EXPLAIN_DIAGNOSTIC` \| `DIAGNOSE_JOB` \| `EXPLAIN_RESULT` \| `COMPARE_RUNS` \| `CHECK_BACKEND_COMPATIBILITY` \| `FIND_ALGORITHM_TEMPLATE` \| `FIND_DOCUMENTATION` \| `EXPORT_HELP` \| `PROJECT_HELP` \| `PROVIDER_HELP` \| `QUOTA_HELP` \| `SECURITY_HELP` \| `UNKNOWN` \| null |  | default `null` |
+| `query` | string \| null |  | default `null` |
+| `project_id` | string \| null |  | default `null` |
+| `circuit_id` | string \| null |  | default `null` |
+| `job_id` | string \| null |  | default `null` |
+| `job_ids` | array |  | maxItems=6 |
+| `experiment_id` | string \| null |  | default `null` |
+| `file_id` | string \| null |  | default `null` |
+| `diagnostic_id` | string \| null |  | default `null` |
+| `selected_gate_index` | integer \| null |  | default `null` |
+| `provider_id` | string \| null |  | default `null` |
+| `backend` | string \| null |  | default `null` |
+| `credential_id` | string \| null |  | default `null` |
+| `shots` | integer \| null |  | default `null` |
+
+### `POST /api/v1/knowledge-copilot/feedback`
+
+* auth: session or API key · CSRF required for sessions
+
+Request body (`FeedbackBody`):
+
+| Field | Type | Required | Constraints / default |
+|---|---|---|---|
+| `response_kind` | `EXPLAIN_CIRCUIT` \| `EXPLAIN_GATE` \| `EXPLAIN_DIAGNOSTIC` \| `DIAGNOSE_JOB` \| `EXPLAIN_RESULT` \| `COMPARE_RUNS` \| `CHECK_BACKEND_COMPATIBILITY` \| `FIND_ALGORITHM_TEMPLATE` \| `FIND_DOCUMENTATION` \| `EXPORT_HELP` \| `PROJECT_HELP` \| `PROVIDER_HELP` \| `QUOTA_HELP` \| `SECURITY_HELP` \| `UNKNOWN` | yes |  |
+| `helpful` | boolean | yes |  |
+| `document_slug` | string \| null |  | default `null` |
+| `category` | `incorrect` \| `incomplete` \| `not_relevant` \| `hard_to_read` \| `other` \| null |  | default `null` |
+| `workspace_id` | string \| null |  | default `null` |
+
+### `POST /api/v1/knowledge-copilot/reindex`
+
+* auth: session or API key · CSRF required for sessions
+
+### `GET /api/v1/knowledge-copilot/health`
+
+* auth: session or API key
 
 ## Studio (plots, datasets, algorithms, dashboard, health)
 
@@ -976,5 +1157,5 @@ Request body (`AcceptBody`):
 |---|---|---|---|
 | `token` | string | yes | minLength=10, maxLength=200 |
 
-_130 endpoints._
+_150 endpoints._
 

@@ -1,0 +1,11 @@
+{
+  "id": "d1fixturejob",
+  "backend": "ibm_fixture_a",
+  "status": "Queued",
+  "state": {
+    "status": "Queued"
+  },
+  "queue_info": {
+    "position": 4
+  }
+}

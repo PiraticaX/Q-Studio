@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "packages/quantum-core"), str(ROOT / "apps/api"), str(ROOT / "apps/worker")]
+sys.path[:0] = [str(ROOT / "packages/quantum-core"), str(ROOT / "apps/api"), str(ROOT / "apps/worker"), str(ROOT / "tests")]
 
 
 def _free_port() -> int:
@@ -56,7 +56,12 @@ def stack(tmp_path_factory):
            "QSTUDIO_PUBLIC_URL": f"http://127.0.0.1:{port}", "QSTUDIO_OUTBOX_DIR": str(tmp / "outbox"),
            "QSTUDIO_STORAGE_DIR": str(tmp / "objects"), "QSTUDIO_AUTH_RATE_LIMIT_PER_MINUTE": "5000",
            "QSTUDIO_RATE_LIMIT_PER_MINUTE": "100000", "QSTUDIO_WORKER_POLL_SECONDS": "0.2",
-           "PYTHONPATH": os.pathsep.join(str(ROOT / p) for p in ("packages/quantum-core", "apps/api", "apps/worker"))}
+           # Provider jobs are driven in-process by tests with contract-fixture adapters; the background
+           # worker only runs local simulations, so it can never reach a real provider.
+           "QSTUDIO_WORKER_ROLES": "simulation",
+           # The API process uses contract-fixture provider transports (honoured only with QSTUDIO_ENV=test).
+           "QSTUDIO_TEST_PROVIDER_FAKES": "fixtures.provider_fakes",
+           "PYTHONPATH": os.pathsep.join(str(ROOT / p) for p in ("packages/quantum-core", "apps/api", "apps/worker", "tests"))}
     api = subprocess.Popen([sys.executable, "-m", "uvicorn", "qstudio_api.app:app", "--port", str(port), "--log-level", "warning"],
                            cwd=ROOT / "apps/api", env=env, stdout=open(tmp / "api.log", "w"), stderr=subprocess.STDOUT)
     worker = subprocess.Popen([sys.executable, "-m", "qstudio_worker.main"], cwd=ROOT, env=env,

@@ -1,0 +1,15 @@
+{
+  "deviceArn": "arn:aws:braket:us-east-1::device/qpu/fixture/Aria-1",
+  "deviceName": "Aria 1",
+  "providerName": "FixtureQ",
+  "deviceType": "QPU",
+  "deviceStatus": "ONLINE",
+  "deviceQueueInfo": [
+    {
+      "queue": "QUANTUM_TASKS_QUEUE",
+      "queueSize": "17",
+      "queuePriority": "Normal"
+    }
+  ],
+  "deviceCapabilities": "{\"service\": {\"shotsRange\": [1, 5000], \"updatedAt\": \"2026-12-01T05:00:00Z\"}, \"paradigm\": {\"qubitCount\": 25, \"nativeGateSet\": [\"gpi\", \"gpi2\", \"ms\"]}, \"action\": {\"braket.ir.openqasm.program\": {\"supportedOperations\": [\"x\", \"h\", \"cnot\", \"rz\"]}}, \"standardized\": {\"oneQubitProperties\": {\"0\": {\"T1\": {\"value\": 10.0, \"unit\": \"S\"}, \"T2\": {\"value\": 0.5, \"unit\": \"S\"}, \"oneQubitFidelity\": [{\"fidelityType\": {\"name\": \"RANDOMIZED_BENCHMARKING\"}, \"fidelity\": 0.9995}, {\"fidelityType\": {\"name\": \"READOUT\"}, \"fidelity\": 0.996}]}, \"1\": {\"T1\": {\"value\": 12.0, \"unit\": \"S\"}, \"T2\": {\"value\": 0.7, \"unit\": \"S\"}, \"oneQubitFidelity\": [{\"fidelityType\": {\"name\": \"READOUT\"}, \"fidelity\": 0.994}]}}, \"twoQubitProperties\": {\"0-1\": {\"twoQubitGateFidelity\": [{\"gateName\": \"MS\", \"fidelity\": 0.985}]}}}}"
+}

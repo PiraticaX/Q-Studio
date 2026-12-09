@@ -1,0 +1,596 @@
+[
+ {
+  "error_code": "worker_lost",
+  "document_slug": "worker-lost",
+  "title": "Worker stopped responding",
+  "explanation": "The worker processing this run stopped sending heartbeats, so Q-Studio marked the run failed instead of leaving it active. Nothing was re-run automatically.",
+  "retry_policy": "safe_rerun",
+  "may_incur_provider_charge": "no",
+  "not_verified": "Why the worker stopped (container restart, crash or resource exhaustion) is not recorded in the job.",
+  "supported_actions": [
+   "open_job",
+   "rerun_local"
+  ]
+ },
+ {
+  "error_code": "worker_internal_error",
+  "document_slug": "worker-internal-error",
+  "title": "Worker internal error",
+  "explanation": "The worker raised an unexpected error around the execution step. The exception class is in the job log; the message is withheld because it may contain sensitive data.",
+  "retry_policy": "safe_rerun",
+  "may_incur_provider_charge": "only_if_resubmitted",
+  "not_verified": "The root cause inside the worker.",
+  "supported_actions": [
+   "open_logs",
+   "rerun_local"
+  ]
+ },
+ {
+  "error_code": "worker_stopped",
+  "document_slug": "worker-internal-error",
+  "title": "Worker stopped while monitoring",
+  "explanation": "The worker shut down while monitoring a provider job (pre-v1.1 behaviour).",
+  "retry_policy": "check_provider_first",
+  "may_incur_provider_charge": "already_possible",
+  "not_verified": "Whether the provider job completed.",
+  "supported_actions": [
+   "open_provider_console"
+  ]
+ },
+ {
+  "error_code": "credential_missing",
+  "document_slug": "credential-errors",
+  "title": "Provider connection missing",
+  "explanation": "The provider connection used by this run was revoked or deleted before submission, so nothing was sent.",
+  "retry_policy": "fix_then_rerun",
+  "may_incur_provider_charge": "only_if_resubmitted",
+  "not_verified": "",
+  "supported_actions": [
+   "open_provider_settings"
+  ]
+ },
+ {
+  "error_code": "credential_revoked",
+  "document_slug": "credential-errors",
+  "title": "Provider connection revoked during monitoring",
+  "explanation": "The connection was revoked while the provider job was active; Q-Studio can no longer read its status.",
+  "retry_policy": "check_provider_first",
+  "may_incur_provider_charge": "already_possible",
+  "not_verified": "The provider job's final state.",
+  "supported_actions": [
+   "open_provider_console",
+   "open_provider_settings"
+  ]
+ },
+ {
+  "error_code": "credentials_invalid",
+  "document_slug": "credential-errors",
+  "title": "Provider rejected the credentials",
+  "explanation": "The provider rejected the stored credentials (HTTP 401/403 or an AWS access error).",
+  "retry_policy": "fix_then_rerun",
+  "may_incur_provider_charge": "only_if_resubmitted",
+  "not_verified": "Whether the key expired, was rotated or lacks permissions.",
+  "supported_actions": [
+   "open_provider_settings"
+  ]
+ },
+ {
+  "error_code": "credentials_missing",
+  "document_slug": "credential-errors",
+  "title": "Required credential field missing",
+  "explanation": "A required credential field (for example an IBM API key or a Braket role ARN) is not set.",
+  "retry_policy": "fix_then_rerun",
+  "may_incur_provider_charge": "no",
+  "not_verified": "",
+  "supported_actions": [
+   "open_provider_settings"
+  ]
+ },
+ {
+  "error_code": "provider_error",
+  "document_slug": "provider-errors",
+  "title": "Provider error",
+  "explanation": "A provider call failed with an unclassified error.",
+  "retry_policy": "check_provider_first",
+  "may_incur_provider_charge": "only_if_resubmitted",
+  "not_verified": "The provider-side cause; provider messages are not echoed because they can contain identifiers.",
+  "supported_actions": [
+   "open_job",
+   "open_provider_console"
+  ]
+ },
+ {
+  "error_code": "provider_rejected",
+  "document_slug": "provider-errors",
+  "title": "Provider rejected the submission",
+  "explanation": "The provider refused the request, so nothing ran. Q-Studio never resubmits automatically.",
+  "retry_policy": "fix_then_rerun",
+  "may_incur_provider_charge": "only_if_resubmitted",
+  "not_verified": "The provider's detailed reason (not echoed).",
+  "supported_actions": [
+   "open_job",
+   "check_compatibility"
+  ]
+ },
+ {
+  "error_code": "provider_failed",
+  "document_slug": "provider-errors",
+  "title": "Provider reported failure",
+  "explanation": "The provider accepted the job and later reported it failed. The provider's failure reason is shown when it supplied one.",
+  "retry_policy": "check_provider_first",
+  "may_incur_provider_charge": "already_possible",
+  "not_verified": "Whether the provider charged for the failed execution.",
+  "supported_actions": [
+   "open_provider_console"
+  ]
+ },
+ {
+  "error_code": "provider_cancelled",
+  "document_slug": "provider-errors",
+  "title": "Provider cancelled the job",
+  "explanation": "The provider reported the job as cancelled.",
+  "retry_policy": "check_provider_first",
+  "may_incur_provider_charge": "already_possible",
+  "not_verified": "Who cancelled it at the provider.",
+  "supported_actions": [
+   "open_provider_console"
+  ]
+ },
+ {
+  "error_code": "provider_unavailable",
+  "document_slug": "provider-errors",
+  "title": "Provider unavailable",
+  "explanation": "The provider returned a server error or was unreachable.",
+  "retry_policy": "check_provider_first",
+  "may_incur_provider_charge": "only_if_resubmitted",
+  "not_verified": "",
+  "supported_actions": [
+   "open_provider_console"
+  ]
+ },
+ {
+  "error_code": "provider_not_found",
+  "document_slug": "provider-errors",
+  "title": "Not found at the provider",
+  "explanation": "The provider says the job, backend or result object does not exist for these credentials.",
+  "retry_policy": "check_provider_first",
+  "may_incur_provider_charge": "already_possible",
+  "not_verified": "Whether the job exists under another account or region.",
+  "supported_actions": [
+   "open_provider_console"
+  ]
+ },
+ {
+  "error_code": "provider_conflict",
+  "document_slug": "provider-errors",
+  "title": "Provider conflict or usage limit",
+  "explanation": "The provider reported a conflict or that usage exceeds the instance limit (HTTP 409).",
+  "retry_policy": "check_provider_first",
+  "may_incur_provider_charge": "only_if_resubmitted",
+  "not_verified": "",
+  "supported_actions": [
+   "open_provider_console"
+  ]
+ },
+ {
+  "error_code": "rate_limited",
+  "document_slug": "provider-errors",
+  "title": "Rate limited by the provider",
+  "explanation": "The provider throttled requests. Status checks are retried later automatically; submissions are never retried automatically.",
+  "retry_policy": "check_provider_first",
+  "may_incur_provider_charge": "only_if_resubmitted",
+  "not_verified": "",
+  "supported_actions": [
+   "open_job"
+  ]
+ },
+ {
+  "error_code": "sdk_missing",
+  "document_slug": "provider-errors",
+  "title": "Provider SDK missing in the worker",
+  "explanation": "The provider worker image lacks the SDK needed for submission (qiskit-ibm-runtime or boto3). Nothing was sent.",
+  "retry_policy": "contact_admin",
+  "may_incur_provider_charge": "no",
+  "not_verified": "",
+  "supported_actions": [
+   "open_docs"
+  ]
+ },
+ {
+  "error_code": "config",
+  "document_slug": "provider-errors",
+  "title": "Provider configuration problem",
+  "explanation": "The connection configuration is invalid (for example a Braket bucket not starting with amazon-braket-).",
+  "retry_policy": "fix_then_rerun",
+  "may_incur_provider_charge": "no",
+  "not_verified": "",
+  "supported_actions": [
+   "open_provider_settings"
+  ]
+ },
+ {
+  "error_code": "invalid_program",
+  "document_slug": "provider-errors",
+  "title": "Program could not be prepared",
+  "explanation": "The circuit could not be prepared for the provider.",
+  "retry_policy": "fix_then_rerun",
+  "may_incur_provider_charge": "no",
+  "not_verified": "",
+  "supported_actions": [
+   "check_compatibility"
+  ]
+ },
+ {
+  "error_code": "unsupported_program",
+  "document_slug": "provider-errors",
+  "title": "Program not supported by the adapter",
+  "explanation": "The adapter does not accept this kind of circuit (for example dynamic circuits).",
+  "retry_policy": "fix_then_rerun",
+  "may_incur_provider_charge": "no",
+  "not_verified": "",
+  "supported_actions": [
+   "check_compatibility"
+  ]
+ },
+ {
+  "error_code": "invalid_shots",
+  "document_slug": "provider-errors",
+  "title": "Invalid shot count",
+  "explanation": "Hardware execution needs at least one shot within the backend's range.",
+  "retry_policy": "fix_then_rerun",
+  "may_incur_provider_charge": "no",
+  "not_verified": "",
+  "supported_actions": [
+   "open_job"
+  ]
+ },
+ {
+  "error_code": "results_not_implemented",
+  "document_slug": "results-not-implemented",
+  "title": "Hardware results were not retrieved (pre-v1.1)",
+  "explanation": "This run finished before v1.1, when Q-Studio could not retrieve hardware results. The provider job may have completed and been billed.",
+  "retry_policy": "check_provider_first",
+  "may_incur_provider_charge": "already_possible",
+  "not_verified": "Whether the provider job completed and what it returned.",
+  "supported_actions": [
+   "open_provider_console"
+  ]
+ },
+ {
+  "error_code": "cancelled",
+  "document_slug": "timeouts-and-cancellation",
+  "title": "Cancelled",
+  "explanation": "The run was cancelled. For local runs the sandbox process was terminated; for hardware runs cancellation was sent to the provider.",
+  "retry_policy": "safe_rerun",
+  "may_incur_provider_charge": "only_if_resubmitted",
+  "not_verified": "For hardware: how much work the provider performed before cancelling.",
+  "supported_actions": [
+   "rerun_local"
+  ]
+ },
+ {
+  "error_code": "timeout",
+  "document_slug": "timeouts-and-cancellation",
+  "title": "Time limit exceeded",
+  "explanation": "The run exceeded its CPU or wall-clock limit and was stopped.",
+  "retry_policy": "fix_then_rerun",
+  "may_incur_provider_charge": "no",
+  "not_verified": "Whether the run would have finished with more time.",
+  "supported_actions": [
+   "open_logs"
+  ]
+ },
+ {
+  "error_code": "resource_limit",
+  "document_slug": "sandbox-resource-errors",
+  "title": "Resource limit exceeded",
+  "explanation": "The sandbox process exceeded a memory, CPU or output limit and was terminated.",
+  "retry_policy": "fix_then_rerun",
+  "may_incur_provider_charge": "no",
+  "not_verified": "",
+  "supported_actions": [
+   "open_logs"
+  ]
+ },
+ {
+  "error_code": "execution_error",
+  "document_slug": "sandbox-resource-errors",
+  "title": "Execution error",
+  "explanation": "The program or simulation raised an error; the message is shown with the run.",
+  "retry_policy": "fix_then_rerun",
+  "may_incur_provider_charge": "no",
+  "not_verified": "",
+  "supported_actions": [
+   "open_logs"
+  ]
+ },
+ {
+  "error_code": "sdk_not_installed",
+  "document_slug": "sandbox-resource-errors",
+  "title": "Framework SDK not installed",
+  "explanation": "Run natively needs the framework SDK in the worker image, which is not installed here.",
+  "retry_policy": "contact_admin",
+  "may_incur_provider_charge": "no",
+  "not_verified": "",
+  "supported_actions": [
+   "open_docs"
+  ]
+ },
+ {
+  "error_code": "invalid_circuit",
+  "document_slug": "validation-errors",
+  "title": "Invalid circuit",
+  "explanation": "The request was rejected during validation, so no run was executed.",
+  "retry_policy": "fix_then_rerun",
+  "may_incur_provider_charge": "no",
+  "not_verified": "",
+  "supported_actions": [
+   "open_docs"
+  ]
+ },
+ {
+  "error_code": "invalid_backend",
+  "document_slug": "validation-errors",
+  "title": "Invalid backend",
+  "explanation": "The request was rejected during validation, so no run was executed.",
+  "retry_policy": "fix_then_rerun",
+  "may_incur_provider_charge": "no",
+  "not_verified": "",
+  "supported_actions": [
+   "open_docs"
+  ]
+ },
+ {
+  "error_code": "invalid_noise",
+  "document_slug": "validation-errors",
+  "title": "Invalid noise model",
+  "explanation": "The request was rejected during validation, so no run was executed.",
+  "retry_policy": "fix_then_rerun",
+  "may_incur_provider_charge": "no",
+  "not_verified": "",
+  "supported_actions": [
+   "open_docs"
+  ]
+ },
+ {
+  "error_code": "too_many_qubits",
+  "document_slug": "validation-errors",
+  "title": "Too many qubits for the simulator",
+  "explanation": "The request was rejected during validation, so no run was executed.",
+  "retry_policy": "fix_then_rerun",
+  "may_incur_provider_charge": "no",
+  "not_verified": "",
+  "supported_actions": [
+   "open_docs"
+  ]
+ },
+ {
+  "error_code": "invalid_parameters",
+  "document_slug": "validation-errors",
+  "title": "Invalid algorithm parameters",
+  "explanation": "The request was rejected during validation, so no run was executed.",
+  "retry_policy": "fix_then_rerun",
+  "may_incur_provider_charge": "no",
+  "not_verified": "",
+  "supported_actions": [
+   "open_docs"
+  ]
+ },
+ {
+  "error_code": "missing_circuit",
+  "document_slug": "validation-errors",
+  "title": "No circuit supplied",
+  "explanation": "The request was rejected during validation, so no run was executed.",
+  "retry_policy": "fix_then_rerun",
+  "may_incur_provider_charge": "no",
+  "not_verified": "",
+  "supported_actions": [
+   "open_docs"
+  ]
+ },
+ {
+  "error_code": "missing_source",
+  "document_slug": "validation-errors",
+  "title": "No source supplied",
+  "explanation": "The request was rejected during validation, so no run was executed.",
+  "retry_policy": "fix_then_rerun",
+  "may_incur_provider_charge": "no",
+  "not_verified": "",
+  "supported_actions": [
+   "open_docs"
+  ]
+ },
+ {
+  "error_code": "no_measurements",
+  "document_slug": "validation-errors",
+  "title": "Circuit has no measurements",
+  "explanation": "The request was rejected during validation, so no run was executed.",
+  "retry_policy": "fix_then_rerun",
+  "may_incur_provider_charge": "no",
+  "not_verified": "",
+  "supported_actions": [
+   "open_docs"
+  ]
+ },
+ {
+  "error_code": "hardware_requires_circuit",
+  "document_slug": "validation-errors",
+  "title": "Hardware needs a circuit",
+  "explanation": "The request was rejected during validation, so no run was executed.",
+  "retry_policy": "fix_then_rerun",
+  "may_incur_provider_charge": "no",
+  "not_verified": "",
+  "supported_actions": [
+   "open_docs"
+  ]
+ },
+ {
+  "error_code": "confirmation_required",
+  "document_slug": "validation-errors",
+  "title": "Hardware confirmation required",
+  "explanation": "The request was rejected during validation, so no run was executed.",
+  "retry_policy": "fix_then_rerun",
+  "may_incur_provider_charge": "no",
+  "not_verified": "",
+  "supported_actions": [
+   "open_docs"
+  ]
+ },
+ {
+  "error_code": "credential_required",
+  "document_slug": "validation-errors",
+  "title": "Provider connection required",
+  "explanation": "The request was rejected during validation, so no run was executed.",
+  "retry_policy": "fix_then_rerun",
+  "may_incur_provider_charge": "no",
+  "not_verified": "",
+  "supported_actions": [
+   "open_docs"
+  ]
+ },
+ {
+  "error_code": "partial_conversion",
+  "document_slug": "partial-conversion",
+  "title": "Partial conversion refused",
+  "explanation": "Some constructs could not be represented, so the extracted circuit would not match your program. Execution was refused.",
+  "retry_policy": "fix_then_rerun",
+  "may_incur_provider_charge": "no",
+  "not_verified": "",
+  "supported_actions": [
+   "explain_diagnostics"
+  ]
+ },
+ {
+  "error_code": "conversion_failed",
+  "document_slug": "partial-conversion",
+  "title": "Conversion failed",
+  "explanation": "No circuit could be extracted statically from the source.",
+  "retry_policy": "fix_then_rerun",
+  "may_incur_provider_charge": "no",
+  "not_verified": "",
+  "supported_actions": [
+   "explain_diagnostics"
+  ]
+ },
+ {
+  "error_code": "plan_limit",
+  "document_slug": "quota-errors",
+  "title": "Plan limit",
+  "explanation": "The organisation's plan rejected the submission; nothing ran.",
+  "retry_policy": "fix_then_rerun",
+  "may_incur_provider_charge": "no",
+  "not_verified": "",
+  "supported_actions": [
+   "open_billing"
+  ]
+ },
+ {
+  "error_code": "quota_exceeded",
+  "document_slug": "quota-errors",
+  "title": "Daily quota reached",
+  "explanation": "The organisation's plan rejected the submission; nothing ran.",
+  "retry_policy": "fix_then_rerun",
+  "may_incur_provider_charge": "no",
+  "not_verified": "",
+  "supported_actions": [
+   "open_billing"
+  ]
+ },
+ {
+  "error_code": "concurrency_limit",
+  "document_slug": "quota-errors",
+  "title": "Concurrency limit",
+  "explanation": "The organisation's plan rejected the submission; nothing ran.",
+  "retry_policy": "fix_then_rerun",
+  "may_incur_provider_charge": "no",
+  "not_verified": "",
+  "supported_actions": [
+   "open_billing"
+  ]
+ },
+ {
+  "error_code": "budget_exceeded",
+  "document_slug": "budget-errors",
+  "title": "Budget would be exceeded",
+  "explanation": "A hard hardware budget blocked the submission before anything reached the provider.",
+  "retry_policy": "fix_then_rerun",
+  "may_incur_provider_charge": "no",
+  "not_verified": "",
+  "supported_actions": [
+   "open_budgets"
+  ]
+ },
+ {
+  "error_code": "budget_estimate_unavailable",
+  "document_slug": "budget-errors",
+  "title": "Budget requires an estimate",
+  "explanation": "A hard hardware budget blocked the submission before anything reached the provider.",
+  "retry_policy": "fix_then_rerun",
+  "may_incur_provider_charge": "no",
+  "not_verified": "",
+  "supported_actions": [
+   "open_budgets"
+  ]
+ },
+ {
+  "error_code": "budget_currency_mismatch",
+  "document_slug": "budget-errors",
+  "title": "Budget currency mismatch",
+  "explanation": "A hard hardware budget blocked the submission before anything reached the provider.",
+  "retry_policy": "fix_then_rerun",
+  "may_incur_provider_charge": "no",
+  "not_verified": "",
+  "supported_actions": [
+   "open_budgets"
+  ]
+ },
+ {
+  "error_code": "result_retrieval_failed",
+  "document_slug": "result-retrieval-failed",
+  "title": "Result retrieval failed",
+  "explanation": "The provider reports completion, but Q-Studio could not retrieve and validate the results. The job is not marked successful; retry retrieval reads results again without resubmitting.",
+  "retry_policy": "retry_collection_only",
+  "may_incur_provider_charge": "already_possible",
+  "not_verified": "Whether the provider stored results correctly.",
+  "supported_actions": [
+   "retry_collection",
+   "open_provider_console"
+  ]
+ },
+ {
+  "error_code": "result_format_invalid",
+  "document_slug": "result-retrieval-failed",
+  "title": "Provider result could not be normalised",
+  "explanation": "The provider returned results in a shape Q-Studio could not validate; nothing was guessed.",
+  "retry_policy": "check_provider_first",
+  "may_incur_provider_charge": "already_possible",
+  "not_verified": "",
+  "supported_actions": [
+   "open_provider_console"
+  ]
+ },
+ {
+  "error_code": "submission_state_unknown",
+  "document_slug": "submission-state-unknown",
+  "title": "Submission outcome unknown",
+  "explanation": "The submission was interrupted; the provider may or may not have accepted it. Q-Studio does not resubmit.",
+  "retry_policy": "check_provider_first",
+  "may_incur_provider_charge": "already_possible",
+  "not_verified": "Whether a provider job exists.",
+  "supported_actions": [
+   "open_provider_console"
+  ]
+ },
+ {
+  "error_code": "monitoring_window_expired",
+  "document_slug": "submission-state-unknown",
+  "title": "Monitoring window expired",
+  "explanation": "The provider had not reported a final state within the monitoring window.",
+  "retry_policy": "check_provider_first",
+  "may_incur_provider_charge": "already_possible",
+  "not_verified": "The provider job's final state.",
+  "supported_actions": [
+   "open_provider_console"
+  ]
+ }
+]
