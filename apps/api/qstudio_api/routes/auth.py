@@ -60,6 +60,17 @@ class EmailBody(BaseModel):
     _v = field_validator("email")(_email)
 
 
+class OtpRequestBody(BaseModel):
+    email: str
+    _v = field_validator("email")(_email)
+
+
+class OtpVerifyBody(BaseModel):
+    email: str
+    code: str = Field(min_length=6, max_length=6, pattern=r"^[0-9]{6}$")
+    _v = field_validator("email")(_email)
+
+
 class ResetBody(BaseModel):
     token: str = Field(min_length=10, max_length=200)
     password: str
@@ -200,6 +211,49 @@ def login(ctx: Ctx):
         ctx.response_cookies.clear()
         raise failure
     return {"user": public_user(u), "csrf_token": csrf}
+
+
+@api("POST", "/api/v1/auth/request-otp", auth="none", body=OtpRequestBody, rate="auth")
+def request_otp(ctx: Ctx):
+    """Send a short-lived passwordless login OTP without revealing account existence."""
+    with ctx.db.tx() as t:
+        u = t.fetchone("SELECT * FROM users WHERE lower(email) = lower($1) AND status NOT IN ('deleted','deactivated')",
+                       ctx.body.email)
+        if u is not None:
+            recent = t.fetchval("""SELECT count(*) FROM auth_tokens WHERE user_id = $1 AND kind = 'email_otp'
+                                 AND created_at > now() - interval '1 hour'""", u["id"])
+            if recent < 5:
+                code = f"{secrets.randbelow(1_000_000):06d}"
+                t.execute("UPDATE auth_tokens SET used_at = now() WHERE user_id = $1 AND kind = 'email_otp' AND used_at IS NULL",
+                          u["id"])
+                t.execute("""INSERT INTO auth_tokens (user_id, kind, token_hash, expires_at)
+                             VALUES ($1,'email_otp',$2, now() + interval '10 minutes')""",
+                          u["id"], token_hash(code))
+                mail.send(ctx.settings, u["email"], "Your Q-Studio sign-in code",
+                          f"Your one-time Q-Studio sign-in code is {code}. It expires in 10 minutes and can be used once.",
+                          kind="email_otp")
+    return {"ok": True, "message": "If an account exists for that email, a sign-in code has been sent."}
+
+
+@api("POST", "/api/v1/auth/verify-otp", auth="none", body=OtpVerifyBody, rate="auth")
+def verify_otp(ctx: Ctx):
+    with ctx.db.tx() as t:
+        row = t.fetchone("""SELECT a.*, u.* FROM auth_tokens a JOIN users u ON u.id = a.user_id
+                          WHERE lower(u.email) = lower($1) AND a.kind = 'email_otp' AND a.token_hash = $2
+                          FOR UPDATE""", ctx.body.email, token_hash(ctx.body.code))
+        now = dt.datetime.now(dt.timezone.utc)
+        if row is None or row["used_at"] is not None or row["expires_at"] < now:
+            raise ApiError(401, "invalid_otp", "The sign-in code is invalid or has expired")
+        if row["status"] in ("suspended", "deactivated", "deleted", "deletion_pending"):
+            raise ApiError(403, "account_inactive", f"This account is {row['status']}. Contact support.")
+        t.execute("UPDATE auth_tokens SET used_at = now() WHERE id = $1", row["id"])
+        t.execute("""UPDATE users SET status = CASE WHEN status = 'unverified' THEN 'active' ELSE status END,
+                     email_verified_at = coalesce(email_verified_at, now()), last_login_at = now(),
+                     failed_logins = 0, locked_until = NULL WHERE id = $1""", row["user_id"])
+        csrf = start_session(ctx, t, row["user_id"])
+        audit(t, ctx, "auth.login", target_type="user", target_id=row["user_id"], actor_id=row["user_id"],
+              details={"method": "email_otp"})
+    return {"user": public_user(row), "csrf_token": csrf}
 
 
 @api("POST", "/api/v1/auth/logout", auth="user", allow_unverified=True)

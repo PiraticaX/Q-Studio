@@ -23,21 +23,33 @@ function AuthLayout({ title, subtitle, children }: { title: string; subtitle?: R
 
 export function Login() {
   const nav = useNavigate(); const q = useSearch(); const s = useSession();
-  const [email, setEmail] = useState(""); const [password, setPassword] = useState(""); const [totp, setTotp] = useState(""); const [mfa, setMfa] = useState(false);
+  const [email, setEmail] = useState(""); const [password, setPassword] = useState(""); const [otp, setOtp] = useState(""); const [totp, setTotp] = useState(""); const [mfa, setMfa] = useState(false);
+  const [method, setMethod] = useState<"password" | "otp">("password"); const [otpSent, setOtpSent] = useState(false);
   const [busy, setBusy] = useState(false); const [err, setErr] = useState<any>(null);
   useEffect(() => { if (s.user) nav(q.get("next") || "/app", { replace: true }); }, [s.user]);
   return <AuthLayout title="Sign in" subtitle={<>New to Q-Studio? <Link className="link" to="/register">Create an account</Link></>}>
+    <div className="row" role="tablist" aria-label="Sign-in method">
+      <Button variant={method === "password" ? "primary" : "ghost"} onClick={() => { setMethod("password"); setErr(null); }}>Password</Button>
+      <Button variant={method === "otp" ? "primary" : "ghost"} onClick={() => { setMethod("otp"); setErr(null); }}>Email code</Button>
+    </div>
     <form className="stack lg" onSubmit={async (e) => {
       e.preventDefault(); setBusy(true); setErr(null);
-      try { const r = await post("/auth/login", { email, password, totp: mfa ? totp : undefined }); setCsrf(r.csrf_token); await s.refresh(); nav(q.get("next") || "/app", { replace: true }); }
+      try {
+        const r = method === "otp" ? await post("/auth/verify-otp", { email, code: otp }) : await post("/auth/login", { email, password, totp: mfa ? totp : undefined });
+        setCsrf(r.csrf_token); await s.refresh(); nav(q.get("next") || "/app", { replace: true });
+      }
       catch (x: any) { if (x.code === "mfa_required") setMfa(true); else setErr(x); } finally { setBusy(false); }
     }}>
       <Field label="Email" htmlFor="email"><input id="email" className="input" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
-      <Field label="Password" htmlFor="password"><input id="password" className="input" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
+      {method === "password" && <Field label="Password" htmlFor="password"><input id="password" className="input" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></Field>}
+      {method === "otp" && <>
+        <Field label="Email sign-in code" hint="6-digit code; expires in 10 minutes" htmlFor="otp"><input id="otp" className="input mono" inputMode="numeric" autoComplete="one-time-code" required={otpSent} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))} /></Field>
+        <Button type="button" variant="ghost" onClick={async () => { setBusy(true); setErr(null); try { await post("/auth/request-otp", { email }); setOtpSent(true); } catch (x) { setErr(x); } finally { setBusy(false); } }}>Send email code</Button>
+      </>}
       {mfa && <Field label="Authentication code" hint="6-digit code from your authenticator app" htmlFor="totp">
         <input id="totp" className="input mono" inputMode="numeric" autoComplete="one-time-code" autoFocus value={totp} onChange={(e) => setTotp(e.target.value)} /></Field>}
       <ErrorNotice error={err} />
-      <Button variant="primary" type="submit" loading={busy} className="block">Sign in</Button>
+      {(method === "password" || otpSent) && <Button variant="primary" type="submit" loading={busy} className="block">Sign in</Button>}
       {s.features?.google_oauth && <a className="btn block" href="/api/v1/auth/oauth/google/start">Continue with Google</a>}
       <Link className="link" to="/forgot-password">Forgot your password?</Link>
     </form></AuthLayout>;

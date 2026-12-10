@@ -16,6 +16,12 @@ def outbox(stack, email, kind):
     return re.search(r"token=([\w-]+)", m["action_url"]).group(1)
 
 
+def otp_from_outbox(stack, email):
+    msgs = requests.get(stack["base"] + "/api/v1/dev/outbox", params={"to": email}).json()["messages"]
+    m = next(m for m in msgs if m["kind"] == "email_otp")
+    return re.search(r"code is (\d{6})", m["text"]).group(1)
+
+
 def test_unverified_user_is_restricted(stack):
     c = Client(stack["base"]).register(stack, verify=False)
     r = c.req("GET", "/projects")
@@ -32,6 +38,20 @@ def test_register_verify_login_logout(stack):
     assert r.status_code == 200
     c.csrf = r.json()["csrf_token"]
     assert c.req("GET", "/projects").status_code == 200
+
+
+def test_passwordless_email_otp_login(stack):
+    registered = Client(stack["base"]).register(stack)
+    c = Client(stack["base"])
+    # The response is intentionally identical for unknown and known addresses.
+    assert c.req("POST", "/auth/request-otp", json={"email": "nobody@example.com"}).status_code == 200
+    assert c.req("POST", "/auth/request-otp", json={"email": registered.email}).status_code == 200
+    code = otp_from_outbox(stack, registered.email)
+    r = c.req("POST", "/auth/verify-otp", json={"email": registered.email, "code": code})
+    assert r.status_code == 200
+    c.csrf = r.json()["csrf_token"]
+    assert c.req("GET", "/projects").status_code == 200
+    assert c.req("POST", "/auth/verify-otp", json={"email": registered.email, "code": code}).status_code == 401
 
 
 def test_weak_password_and_duplicate_email(stack):

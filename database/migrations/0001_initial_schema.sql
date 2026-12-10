@@ -102,7 +102,7 @@ CREATE INDEX sessions_user_idx ON sessions (user_id) WHERE revoked_at IS NULL;
 CREATE TABLE auth_tokens (
     id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id     uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    kind        text NOT NULL CHECK (kind IN ('verify_email','reset_password')),
+    kind        text NOT NULL CHECK (kind IN ('verify_email','reset_password','email_otp')),
     token_hash  text NOT NULL UNIQUE,
     expires_at  timestamptz NOT NULL,
     used_at     timestamptz,
