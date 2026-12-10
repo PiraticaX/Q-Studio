@@ -2,6 +2,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/dev-env.sh
+if [[ -d /opt/homebrew/opt/node@22/bin ]]; then
+  export PATH="/opt/homebrew/opt/node@22/bin:$PATH"
+fi
 if [[ "${QSTUDIO_ENV:-development}" != development ]]; then
   echo "make dev requires QSTUDIO_ENV=development." >&2
   exit 1
