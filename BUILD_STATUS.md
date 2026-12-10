@@ -1,6 +1,6 @@
 # BUILD_STATUS — Q-Studio by QIRIS
 
-Last updated: 2026-12-09 · Release: 1.0.0 + v1.1 Milestones 0–1 (in progress; see docs/RELEASE_NOTES_v1.1.md)
+Last updated: 2026-12-11 · Release: 1.0.0 + v1.1 Milestones 0–1 (in progress; see docs/RELEASE_NOTES_v1.1.md)
 
 This file records what is implemented, what was verified, and what still depends on external
 accounts, network access or further engineering. It is kept current at every milestone.
@@ -28,11 +28,11 @@ The development sandbox had **no network access for package installation**. Cons
 * Database bootstrap verified on scratch databases both ways: `database/bootstrap/create_roles_and_database.sql` via `psql` (including a password containing a quote), and the RDS-style `python -m qstudio_api.db.bootstrap` followed by `migrate up` + `verify`.
 * Demo seeder (`database/seeds/seed_demo.py`) run twice against the live API + worker: four projects created through the public API, every job `succeeded`, second run idempotent.
 * API (uvicorn) + worker running against PostgreSQL; full journey exercised over HTTP and in Chromium.
-* Automated tests: **111 passing, 0 failing** (`pytest tests`, 32 s, final run 2026-11-08): 70 quantum-core (scientific reference vectors, conversions, algorithms), 32 API (28 integration against live API + PostgreSQL — auth, CSRF, MFA, API keys, tenant isolation at API and database level, RBAC, projects, files, versions, jobs, sandbox, exports/imports, billing, provider secrets — plus 4 configuration-hardening tests), 8 sandbox unit tests, 1 browser acceptance journey in Chromium (spec §18 steps 1–21, screenshots in `test-results/e2e`).
+* Automated tests: **200 passing, 0 failing** against a disposable PostgreSQL 16 cluster (2026-12-11), including API, worker, quantum, knowledge, browser acceptance, real-model Copilot import/inference/removal and cross-tab lifecycle checks. The suite still requires `TEST_ADMIN_DATABASE_URL` for the integration fixture.
 * Mermaid diagrams in ARCHITECTURE.md rendered successfully with `mmdc` (syntax verified).
 * API_REFERENCE.md generated from the live route registry (130 endpoints).
 * Web bundle builds with esbuild; UI checked visually in dark and light themes.
-* TypeScript typecheck: **not clean in this environment** because `@types/react` is not installed (all remaining errors are missing JSX/React typings). Genuine inference errors found by `tsc` were fixed. Run `npm install && npm run typecheck` once network installs are available.
+* TypeScript typecheck: clean with the locked web dependencies. The production bundle writes `apps/web/dist/build-manifest.json`; `/api/v1/build-info` exposes only its non-sensitive build identifier.
 
 ## Implemented features (summary)
 
@@ -91,7 +91,7 @@ Delivered (docs/KNOWLEDGE_COPILOT.md, docs/KNOWLEDGE_AUTHORING.md):
 * Deterministic intents and template-based answers for circuits, gates, diagnostics, run diagnosis, results, comparisons, backend compatibility, templates and documentation search, each with facts, evidence labels, limitations and related articles.
 * UI: Knowledge Copilot page (replaces the Copilot page at `/app/copilot`) and contextual panels on the designer, run, hardware and experiment views, built from existing components and tokens.
 * Verification (cloud workspace, PostgreSQL 16): **196 tests passing, 0 failing** (`pytest tests`, 44 s) — adds 18 knowledge unit tests, 17 Knowledge Copilot API/security tests and a Chromium journey. Web bundle builds; `tsc` shows only the pre-existing missing-`@types/react` error class.
-* Known limits: diagnostic codes are assigned by Q-Studio's classifier to existing analyser messages (the analyser itself has no codes); typed questions are matched only against a fixed vocabulary; the web app still loads fonts from Google Fonts (pre-existing design, not Copilot traffic).
+* Known limits: diagnostic codes are assigned by Q-Studio's classifier to existing analyser messages (the analyser itself has no codes); typed questions are matched only against a fixed vocabulary; local model rewriting is opt-in and remains a draft with conservative factual surface checks; live provider execution, deployment images and production integrations remain unverified.
 
 ## Verification blocker (local environment, 2026-11-11)
 

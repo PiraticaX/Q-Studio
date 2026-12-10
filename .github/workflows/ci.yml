@@ -32,7 +32,7 @@ jobs:
       - run: pip install -r apps/api/requirements.txt -r requirements-dev.txt
       - name: Build web bundle (served by the API in e2e)
         working-directory: apps/web
-        run: npm install --no-audit --no-fund && npm run build
+        run: npm ci --no-audit --no-fund && npm run build
       - run: python -m playwright install --with-deps chromium
       - name: Tests (quantum core, API integration, sandbox, browser acceptance)
         run: python -m pytest tests -q
@@ -53,7 +53,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: npm install --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
       - run: npm run build
       - run: npm audit --omit=dev --audit-level=high

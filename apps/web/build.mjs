@@ -3,6 +3,7 @@
 //   node build.mjs --watch   → rebuilds on change
 import * as esbuild from "esbuild";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -14,6 +15,9 @@ const nodePaths = existsSync(resolve(here, "node_modules")) ? [] : (process.env.
 
 rmSync(dist, { recursive: true, force: true });
 mkdirSync(resolve(dist, "assets"), { recursive: true });
+await esbuild.build({entryPoints:[resolve(here,"src/lib/neuralWorker.ts")], bundle:true, minify:true,
+  outfile:resolve(dist,"assets/local-inference.js"), format:"iife", target:"es2022"});
+cpSync(resolve(here,"node_modules/@wllama/wllama/esm/single-thread/wllama.wasm"),resolve(dist,"assets/local-inference.wasm"));
 
 const options = {
   entryPoints: [resolve(here, "src/main.tsx")], bundle: true, outdir: resolve(dist, "assets"), entryNames: watch ? "app" : "app-[hash]",
@@ -31,6 +35,10 @@ function writeHtml(meta) {
     .replace("<!--JS-->", `<script type="module" src="/${js}"></script>`);
   writeFileSync(resolve(dist, "index.html"), html);
   cpSync(resolve(here, "public"), dist, { recursive: true });
+  const files = Object.keys(meta.outputs).map((p) => p.split("/dist/")[1] || p.replace(/^.*dist\//, ""));
+  const buildId = createHash("sha256").update(files.sort().join("\n") + html).digest("hex").slice(0, 16);
+  writeFileSync(resolve(dist, "build-manifest.json"), JSON.stringify({ format: "qstudio.web-build/1", build_id: buildId,
+    generated_at: new Date().toISOString(), assets: files }, null, 2) + "\n");
 }
 
 if (watch) {

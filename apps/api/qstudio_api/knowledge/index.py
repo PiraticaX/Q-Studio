@@ -25,6 +25,10 @@ _VECTOR = """setweight(to_tsvector('english', $2), 'A')
 def sync(db: Database, trigger: str = "cli", bundle: Bundle | None = None, force: bool = False) -> dict[str, Any]:
     b = bundle or load()
     report = b.report()
+    if not b.articles and not b.errors:
+        report["errors"] = ["Knowledge bundle contains no articles"]
+    if report["errors"]:
+        return {**report, "outcome": "failed", "inserted": 0, "updated": 0, "deactivated": 0}
     with db.tx() as t:
         t.execute("SELECT pg_advisory_xact_lock($1)", LOCK_KEY)
         last = t.fetchone("""SELECT bundle_hash FROM knowledge_index_runs WHERE outcome IN ('succeeded','unchanged')
@@ -105,7 +109,7 @@ def sync(db: Database, trigger: str = "cli", bundle: Bundle | None = None, force
             if r["error_code"] not in live_err:
                 t.execute("UPDATE knowledge_job_error_mappings SET active = false, updated_at = now() WHERE error_code = $1",
                           r["error_code"])
-        outcome = "failed" if b.errors and not b.articles else "succeeded"
+        outcome = "succeeded"
         t.execute("""UPDATE knowledge_index_runs SET finished_at = now(), outcome = $2, documents = $3, inserted = $4,
                      updated = $5, deactivated = $6, errors = $7 WHERE id = $1""",
                   run_id, outcome, len(b.articles), inserted, updated, deactivated, Json(b.errors))
@@ -129,7 +133,8 @@ def main() -> None:  # python -m qstudio_api.knowledge [--check] [--force]
         sys.exit("DATABASE_URL is required (or use --check)")
     db = Database(dsn, max_connections=1, application_name="qstudio-knowledge")
     try:
-        print(json.dumps(sync(db, "cli", b, force=args.force), indent=2))
+        result = sync(db, "cli", b, force=args.force)
+        print(json.dumps(result, indent=2))
     finally:
         db.close()
-    sys.exit(1 if b.errors else 0)
+    sys.exit(1 if result["outcome"] == "failed" else 0)

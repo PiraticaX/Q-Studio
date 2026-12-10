@@ -343,7 +343,25 @@ def readyz(ctx: Ctx):
         ms = ctx.db.ping()
         with ctx.db.tx(readonly=True) as t:
             ver = t.fetchval("SELECT max(version) FROM schema_migrations")
-    except Exception as e:  # noqa: BLE001
-        return Response(json.dumps({"status": "unavailable", "database": str(e)[:200]}), status_code=503,
+    except Exception:  # Connection errors may contain private configuration.
+        return Response(json.dumps({"status": "unavailable", "code": "database_check_failed"}), status_code=503,
+                        media_type="application/json")
+    if ver != 9:
+        return Response(json.dumps({"status": "unavailable", "code": "schema_version_mismatch",
+                                    "schema_version": ver, "required_schema_version": 9}), status_code=503,
                         media_type="application/json")
     return {"status": "ready", "database_ms": round(ms, 2), "schema_version": ver}
+
+
+@api("GET", "/build-info", auth="none")
+def build_info(ctx: Ctx):
+    """Expose a non-sensitive build identifier for release diagnostics."""
+    import json as _json
+    path = ctx.settings.web_dist / "build-manifest.json"
+    if not path.is_file():
+        return {"status": "unavailable", "code": "web_build_manifest_missing"}
+    try:
+        data = _json.loads(path.read_text())
+    except Exception:
+        return {"status": "unavailable", "code": "web_build_manifest_invalid"}
+    return {"status": "ready", "build_id": data.get("build_id"), "format": data.get("format")}

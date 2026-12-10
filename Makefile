@@ -11,6 +11,10 @@ TEST_ADMIN_DATABASE_URL ?= postgresql://postgres:postgres@127.0.0.1:5432/postgre
 help:
 	@grep -E '^[a-z-]+:' Makefile | cut -d: -f1 | tr '\n' ' '; echo
 
+.PHONY: dev
+dev:
+	bash scripts/start-local.sh
+
 bootstrap-db:            ## create roles + database (needs OWNER_PW/APP_PW/WORKER_PW and a superuser psql)
 	psql "$${ADMIN_DATABASE_URL:-$(TEST_ADMIN_DATABASE_URL)}" -v ON_ERROR_STOP=1 \
 	  -v owner_pw="$$OWNER_PW" -v app_pw="$$APP_PW" -v worker_pw="$$WORKER_PW" \

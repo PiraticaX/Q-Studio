@@ -3,8 +3,9 @@
 **Knowledge Copilot** gives contextual guidance from verified Q-Studio knowledge and your selected work.
 It is a structured knowledge assistant, not a chatbot.
 
-* It is **fully local**: no external AI provider, language model, embeddings, vector database or
-  external search service is used. It works in a network-isolated environment.
+* The Q-Studio server composes answers from its local documentation index and authorized records.
+  Supported browsers can optionally use an already installed on-device model to select a cited
+  reading under Settings → Privacy & data. See [on-device setup](KNOWLEDGE_COPILOT_LOCAL_SLM.md).
 * It answers only from version-controlled Q-Studio articles and from data you are allowed to see
   (circuits, runs, results, conversion reports, provider capability data).
 * It never executes code, submits or retries jobs, changes settings, budgets, roles or credentials,

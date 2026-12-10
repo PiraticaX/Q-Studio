@@ -51,6 +51,10 @@ def applied(c: Connection) -> dict[int, tuple[str, str]]:
 def up(dsn: str, verbose: bool = True) -> list[int]:
     c = Connection(dsn, application_name="qstudio-migrate")
     try:
+        # Keep ownership across the individual migration transactions. Closing
+        # the dedicated connection releases the lock, including on failure.
+        c.simple("SET lock_timeout = '60s'")
+        c.simple("SELECT pg_advisory_lock(1371194441)")
         done = applied(c)
         newly = []
         for version, name, path in _files():

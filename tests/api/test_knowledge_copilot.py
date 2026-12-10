@@ -187,7 +187,7 @@ def test_templates_docs_and_unknown(kc):
     t = ok(u, query="Show Grover templates")
     rows = next(s for s in t["sections"] if s["title"] == "Templates")["rows"]
     assert rows[0]["label"] == "Grover's search" and rows[0]["href"] == "/app/algorithms/grover"
-    d = ok(u, query="How do I export this result?")
+    d = ok(u, query="How do I export experiment results?")
     assert d["intent"] == "EXPORT_HELP" and d["title"] == "Export formats"
     unk = ok(u, query="tell me a joke about cats")
     assert unk["intent"] == "UNKNOWN" and unk["confidence"] == "unsupported"

@@ -5,9 +5,55 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import pytest
+import os
 
 pytestmark = [pytest.mark.integration, pytest.mark.e2e]
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_imported_model_phrases_verified_answer(stack, client, browser):
+    neural = os.environ.get("QSTUDIO_TEST_GGUF")
+    u = client("Local weights")
+    base = stack["base"]
+    ctx = browser.new_context()
+    ctx.route("**/*", lambda route: route.continue_() if route.request.url.startswith(base + "/") else route.abort())
+    ctx.add_cookies([{"name": c.name, "value": c.value, "url": base} for c in u.s.cookies])
+    page = ctx.new_page()
+    try:
+        page.goto(base + "/app/settings/privacy")
+        page.locator("#neural-model").set_input_files({"name": "invalid.gguf", "mimeType": "application/octet-stream", "buffer": b"GGUF"})
+        page.get_by_text("Choose the qualified SmolLM2-135M-Instruct Q4_K_M GGUF.", exact=True).wait_for()
+        page.locator("#phrase-model").set_input_files(ROOT / "apps/web/public/models/qstudio-en.json")
+        page.get_by_role("button", name="Remove phrasing model").wait_for()
+        if neural:
+            page.locator("#neural-model").set_input_files(neural)
+            page.get_by_role("button", name="Remove neural model").wait_for()
+        page.goto(base + "/app/copilot")
+        page.fill("#kc-query", "Hadamard gate")
+        page.press("#kc-query", "Enter")
+        if neural:
+            page.get_by_role("heading", name="Local model draft").or_(page.get_by_text("Verified explanation retained.", exact=True)).wait_for(timeout=65000)
+        else:
+            page.get_by_text("On-device phrasing · verified sources below").wait_for()
+        page.get_by_role("heading", name="Evidence").wait_for()
+        page.goto(base + "/app/settings/privacy")
+        if neural:
+            other_page = ctx.new_page()
+            other_page.goto(base + "/app/settings/privacy")
+            other_page.get_by_role("button", name="Remove neural model").wait_for()
+            page.get_by_label("Enable local answer rewriting", exact=True).uncheck()
+            from playwright.sync_api import expect
+            expect(other_page.get_by_label("Enable local answer rewriting", exact=True)).not_to_be_checked()
+            page.get_by_role("button", name="Remove neural model").click()
+            expect(other_page.get_by_role("button", name="Remove neural model")).to_have_count(0)
+            other_page.close()
+        page.get_by_role("button", name="Remove phrasing model").click()
+        page.reload()
+        page.locator("#phrase-model").wait_for()
+        assert page.get_by_role("button", name="Remove neural model").count() == 0
+        assert page.get_by_role("button", name="Remove phrasing model").count() == 0
+    finally:
+        ctx.close()
 SHOTS = ROOT / "test-results" / "e2e"
 BELL = {"num_qubits": 2, "num_clbits": 2, "operations": [
     {"id": "h", "gate": "h", "qubits": [0]}, {"id": "cx", "gate": "cx", "qubits": [0, 1]},
@@ -114,3 +160,31 @@ def test_knowledge_copilot_journey(stack, client, browser):
     assert hosts <= {urlparse(base).netloc}, hosts
     assert not errors, errors
     ctx.close()
+
+
+def test_device_model_selects_only_authorized_reading(stack, client, browser):
+    u = client("On-device model")
+    base = stack["base"]
+    ctx = browser.new_context()
+    ctx.add_cookies([{"name": c.name, "value": c.value, "url": base} for c in u.s.cookies])
+    # Contract double for browsers on CI without installed weights.
+    ctx.add_init_script("""Object.defineProperty(window, 'LanguageModel', {value: {
+        availability: async () => 'available',
+        create: async () => ({prompt: async () => window.modelOutput || '1', destroy() {}})
+    }});""")
+    pg = ctx.new_page()
+    try:
+        pg.goto(base + "/app/settings/privacy")
+        pg.get_by_label("Use the installed browser model").check()
+        pg.goto(base + "/app/copilot")
+        pg.fill("#kc-query", "Hadamard gate")
+        pg.press("#kc-query", "Enter")
+        pg.get_by_role("heading", name="On-device suggested reading").wait_for()
+        pg.evaluate("window.modelOutput = 'invented evidence'")
+        pg.fill("#kc-query", "CNOT gate")
+        pg.press("#kc-query", "Enter")
+        pg.get_by_role("heading", name="CX gate (cx)", exact=True).wait_for()
+        assert pg.get_by_text("invented evidence").count() == 0
+        assert pg.get_by_role("heading", name="On-device suggested reading").count() == 0
+    finally:
+        ctx.close()

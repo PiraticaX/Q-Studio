@@ -75,7 +75,7 @@ SECURITY_HEADERS = {
     "Cross-Origin-Opener-Policy": "same-origin",
     "Content-Security-Policy": ("default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' "
                                 "https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; "
-                                "script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; "
+                                "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; "
                                 "form-action 'self' https://accounts.google.com"),
 }
 
@@ -144,7 +144,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
         async def spa(request):
             path = request.path_params.get("path", "")
             candidate = (dist / path).resolve()
-            if path and candidate.is_file() and str(candidate).startswith(str(dist.resolve())):
+            if path and candidate.is_relative_to(dist.resolve()) and candidate.is_file():
                 return FileResponse(candidate)
             if path.startswith("api/"):
                 return Response('{"error":{"code":"not_found","message":"Unknown API route"}}', 404, media_type="application/json")

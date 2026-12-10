@@ -1,0 +1,14 @@
+.git
+.env
+**/.env
+**/.env.*
+**/node_modules
+**/__pycache__
+**/.pytest_cache
+.venv
+var
+test-results
+apps/web/dist
+*.mp4
+*.wav
+*.tar.gz

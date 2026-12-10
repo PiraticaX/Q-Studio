@@ -4,6 +4,10 @@ import React, { useState } from "react";
 import { LuBookOpen, LuSearch, LuThumbsUp, LuThumbsDown, LuLibrary } from "react-icons/lu";
 import { get, post } from "../lib/api";
 import { Link } from "../lib/router";
+import { useSession } from "../lib/session";
+import { neuralPhrase } from "../lib/neuralPhrase";
+import { installedPhraseModel, phraseSummary } from "../lib/phrasing";
+import { deviceModelEnabled, selectReading, type Evidence } from "../lib/deviceModel";
 import { Badge, Button, Empty, ErrorNotice, Modal, Notice, Panel, Spinner, useToast } from "./ui";
 
 export type KContext = { project_id?: string; circuit_id?: string; job_id?: string; job_ids?: string[]; experiment_id?: string;
@@ -133,9 +137,42 @@ const focusSearch = () => (document.getElementById("kc-query") as HTMLInputEleme
 export function KnowledgeView({ context, chips, workspaceId, initialArticle }: { context: KContext; chips: Chip[]; workspaceId?: string; initialArticle?: string | null }) {
   const [q, setQ] = useState(""); const [busy, setBusy] = useState(false); const [err, setErr] = useState<any>(null);
   const [resp, setResp] = useState<any>(null); const [article, setArticle] = useState<string | null>(initialArticle || null);
+  const userId = useSession().user?.id;
+  const [neuralAnswer, setNeuralAnswer] = useState<{response: any; text: string} | null>(null);
+  const [checkedResponse, setCheckedResponse] = useState<any>(null);
+  React.useEffect(() => {
+    const controller = new AbortController();
+    if (!busy && userId && resp?.confidence === "verified" && resp.sources?.length) {
+      neuralPhrase(userId, resp.summary, controller.signal).then(text => {
+        if (!controller.signal.aborted) {
+          setCheckedResponse(resp);
+          if (text) setNeuralAnswer({response:resp,text});
+        }
+      }).catch(() => {});
+    }
+    return () => controller.abort();
+  }, [resp, busy, userId]);
+  const neuralText = neuralAnswer && neuralAnswer.response === resp ? neuralAnswer.text : null;
+  const phrased = React.useMemo(() => {
+    if (!userId || resp?.confidence !== "verified" || !resp.sources?.length || !resp.summary) return null;
+    const installed = installedPhraseModel(userId);
+    return installed ? phraseSummary(installed.model, resp.summary) : null;
+  }, [resp, userId]);
+  const [question, setQuestion] = useState("");
+  const [reading, setReading] = useState<Evidence | null>(null);
+  React.useEffect(() => {
+    const controller = new AbortController();
+    setReading(null);
+    if (!busy && userId && deviceModelEnabled(userId) && resp?.confidence === "verified") {
+      void selectReading(question, resp.related_articles || [], controller.signal).then(value => {
+        if (!controller.signal.aborted) setReading(value);
+      });
+    }
+    return () => controller.abort();
+  }, [resp, busy, question, userId]);
   React.useEffect(() => { setArticle(initialArticle || null); }, [initialArticle]);
   const ask = async (intent: string | null, query: string, extra: Partial<KContext> = {}) => {
-    setBusy(true); setErr(null); setArticle(null);
+    setBusy(true); setQuestion(query); setErr(null); setArticle(null);
     try { const body: any = { ...context, ...extra, query: query || undefined, intent: intent || undefined };
       if (!body.job_ids) body.job_ids = [];
       Object.keys(body).forEach((k) => (body[k] === undefined || body[k] === "") && delete body[k]);
@@ -159,7 +196,14 @@ export function KnowledgeView({ context, chips, workspaceId, initialArticle }: {
       {busy && <Spinner label="Looking up verified Q-Studio knowledge" />}
       {!busy && err && (err.status === 404 || err.status === 403 ? <Notice tone="warn">This item is not available to you, or it no longer exists. Knowledge Copilot only explains work you are allowed to see.</Notice> : <ErrorNotice error={err} />)}
       {!busy && !err && article && <ArticleView slug={article} onArticle={setArticle} onBack={resp ? () => setArticle(null) : undefined} />}
-      {!busy && !err && !article && resp && <ResponseView r={resp} onIntent={onIntent} onArticle={setArticle} workspaceId={workspaceId} />}
+      {!busy && !err && !article && resp && <>
+        {neuralText && <Panel title="Local model draft"><p>{neuralText}</p><div className="meta">Automated surface checks passed. Compare the wording with the verified explanation and evidence below.</div></Panel>}
+        {!neuralText && checkedResponse === resp && <div className="meta">Verified explanation retained.</div>}
+        {phrased && <div className="meta">On-device phrasing · verified sources below</div>}
+        <ResponseView r={phrased ? { ...resp, summary: phrased } : resp} onIntent={onIntent} onArticle={setArticle} workspaceId={workspaceId} /></>}
+      {!busy && !err && !article && reading && <Panel title="On-device suggested reading">
+        <Button size="sm" onClick={() => setArticle(reading.slug)}>{reading.title}</Button><p className="meta">{reading.summary}</p>
+      </Panel>}
       {!busy && !err && !article && !resp && <Empty icon={<LuLibrary size={28} />} title="Choose an action or ask a question">
         Knowledge Copilot answers from verified Q-Studio documentation and the work you select. It does not run code, submit jobs or answer general questions.</Empty>}
     </div></div>;

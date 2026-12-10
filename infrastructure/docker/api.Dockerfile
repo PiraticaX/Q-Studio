@@ -11,6 +11,7 @@ COPY packages/quantum-core packages/quantum-core
 COPY packages/design-system packages/design-system
 COPY apps/api apps/api
 COPY database database
+COPY knowledge knowledge
 COPY brand brand
 
 FROM base AS api

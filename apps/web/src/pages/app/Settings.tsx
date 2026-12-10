@@ -3,6 +3,9 @@ import React, { useEffect, useState } from "react";
 import { del, get, patch, post, put, saveBlob, fmtDate } from "../../lib/api";
 import { useNavigate } from "../../lib/router";
 import { useSession } from "../../lib/session";
+import { hasNeuralModel, importNeuralModel, removeNeuralModel, neuralHash, neuralEnabled, setNeuralEnabled } from "../../lib/neuralPhrase";
+import { installedPhraseModel, installPhraseModel, removePhraseModel } from "../../lib/phrasing";
+import { deviceModelAvailable, deviceModelEnabled, setDeviceModelEnabled } from "../../lib/deviceModel";
 import { Badge, Button, Confirm, ErrorNotice, Field, Notice, Panel, SkeletonRows, Tabs, useAsync, useToast } from "../../components/ui";
 
 export function Settings({ tab }: { tab: string }) {
@@ -86,9 +89,57 @@ function ApiKeys() {
 }
 
 function Privacy() {
+  const id = useSession().user?.id || "";
+  const [installed, setInstalled] = useState(() => installedPhraseModel(id));
+  const [neural, setNeural] = useState(false);
+  const [useNeural, setUseNeural] = useState(() => neuralEnabled(id));
+  useEffect(() => {
+    let live = true;
+    const refresh = () => {
+      hasNeuralModel(id).then(value => { if (live) setNeural(value); }).catch(() => { if (live) setNeural(false); });
+      setUseNeural(neuralEnabled(id));
+    };
+    refresh();
+    window.addEventListener("storage", refresh);
+    window.addEventListener("qstudio-model-change", refresh);
+    return () => { live = false; window.removeEventListener("storage", refresh); window.removeEventListener("qstudio-model-change", refresh); };
+  }, [id]);
+  useEffect(() => { setInstalled(installedPhraseModel(id)); }, [id]);
+  const [available, setAvailable] = useState(false);
+  const [enabled, setEnabled] = useState(false);
+  useEffect(() => {
+    let current = true;
+    setEnabled(deviceModelEnabled(id));
+    deviceModelAvailable().then(value => { if (current) setAvailable(value); });
+    return () => { current = false; };
+  }, [id]);
   const toast = useToast(); const { data, reload } = useAsync(() => get("/me"), []);
   const consent = (k: string) => data?.consents.find((c: any) => c.kind === k)?.granted;
   return <div className="stack xl">
+    <Panel title="On-device Knowledge Copilot"><div className="stack">
+      <Field label="Import qualified neural model (GGUF)" htmlFor="neural-model"><input className="input" id="neural-model" type="file" accept=".gguf" onChange={async e => {
+        const file = e.target.files?.[0]; e.target.value = ""; if (!file) return;
+        try { await importNeuralModel(id, file); setNeural(true); setUseNeural(true); } catch (err) { toast("err", err instanceof Error ? err.message : "Import failed"); }
+      }} /></Field>
+      <div className="meta">SmolLM2-135M-Instruct Q4_K_M · Apache-2.0 · 105,454,432 bytes · SHA-256 {neuralHash}</div>
+      {neural && <><label className="check"><input type="checkbox" checked={useNeural} onChange={e => {
+        try { setNeuralEnabled(id, e.target.checked); setUseNeural(e.target.checked); }
+        catch { toast("err", "Could not save model preference."); }
+      }} />Enable local answer rewriting</label>
+      <Button size="sm" onClick={async () => { try { await removeNeuralModel(id); setNeural(false); }
+        catch { toast("err", "Could not remove model storage. Please retry."); } }}>Remove neural model</Button></>}
+      <Field label="Import a local phrasing model" htmlFor="phrase-model"><input className="input" id="phrase-model" type="file" accept=".json" onChange={async e => {
+        const file = e.target.files?.[0]; e.target.value = ""; if (!file) return;
+        try { setInstalled(await installPhraseModel(id, file)); } catch { toast("err", "Could not import this model. Use a Q-Studio bigram JSON file under 1 MB."); }
+      }} /></Field>
+      <a className="link" href="/models/qstudio-en.json" download>Download bundled English phrasing model</a>
+      {installed && <><p className="meta">{installed.model.name} · {installed.bytes} bytes · {installed.model.license}<br />{installed.model.provenance}<br />SHA-256 {installed.checksum}</p>
+        <Button size="sm" onClick={() => { removePhraseModel(id); setInstalled(null); }}>Remove phrasing model</Button></>}
+      <label className="check"><input type="checkbox" checked={enabled} disabled={!id || (!available && !enabled)}
+        onChange={e => { try { setDeviceModelEnabled(id, e.target.checked); setEnabled(e.target.checked); }
+          catch { toast("err", "This browser could not save the preference."); } }} />Use the installed browser model to select a related reading</label>
+      <div className="meta">{available ? "Browser model available on this device." : "An installed browser language model is unavailable."} Q-Studio uses your question and verified article summaries on this device. The browser manages model storage.</div>
+    </div></Panel>
     <Panel title="Consents"><div className="stack lg">
       {[["marketing", "Product update emails"], ["ai_data", "Legacy setting: allow sending project context to an external AI provider. No external AI provider is connected — Knowledge Copilot is fully local, so this setting has no effect"]].map(([k, label]) =>
         <label key={k} className="check"><input type="checkbox" checked={!!consent(k)} onChange={async (e) => { try { await post("/me/consents", { kind: k, granted: e.target.checked }); reload(); toast("ok", "Preference recorded"); } catch (x: any) { toast("err", x.message); } }} />{label}</label>)}

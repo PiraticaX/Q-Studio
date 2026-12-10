@@ -127,3 +127,9 @@ To add a provider: implement `ProviderAdapter` (including `fetch_result` returni
 * Worker logs show job claims, sandbox outcomes, CPU time and memory peak per job.
 * Job logs are stored per job: `GET /api/v1/jobs/{id}/logs`, the IDE's Logs tab, or the SSE stream.
 * `python -m qstudio_api.db.migrate status|verify` checks schema state and RLS posture.
+
+## 9. Starting the local stack from VS Code
+
+From the repository root, run `make dev` after installing the documented dependencies and configuring the development database. This checks database compatibility, validates the knowledge corpus, rebuilds the web app and starts the API and worker in one terminal. Stop the stack with Ctrl+C. Restart it after frontend changes to serve the latest build. Stop independently started local services first to free port 8000.
+
+For pending migrations, open Bash, run `source scripts/dev-env.sh`, then `.venv/bin/python -m qstudio_api.db.migrate up` and `.venv/bin/python -m qstudio_api.db.migrate verify` against the intended development database.

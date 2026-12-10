@@ -30,6 +30,7 @@ export function CopilotPage() {
     <div className="page-head"><div><h1>Knowledge Copilot</h1><p>Verified guidance from Q-Studio knowledge and your selected work.</p></div>
       <Badge tone="ok"><LuLibrary size={12} /> Local knowledge only</Badge></div>
     <Notice>{st?.notice} It cannot run code, submit or retry jobs, change settings, or answer general questions; when it lacks verified information it says so.</Notice>
+    {st?.articles === 0 && <Notice tone="warn">The documentation index is empty. Ask your administrator to verify the knowledge bundle and rebuild the index.</Notice>}
     <div style={{ height: 16 }} />
     {st?.legacy_conversations > 0 && <><Tabs value={tab} onChange={setTab} tabs={[{ id: "ask", label: "Ask" }, { id: "legacy", label: `Legacy conversations (${st.legacy_conversations})` }]} /><div style={{ height: 12 }} /></>}
     {tab === "legacy" ? <LegacyConversations projects={projects.data?.projects || []} /> :

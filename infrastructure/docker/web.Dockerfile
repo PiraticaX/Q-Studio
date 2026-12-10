@@ -3,7 +3,7 @@
 FROM node:22-bookworm-slim AS build
 WORKDIR /src
 COPY apps/web/package.json apps/web/package-lock.json* apps/web/
-RUN cd apps/web && (npm ci || npm install)
+RUN cd apps/web && npm ci
 COPY packages/design-system packages/design-system
 COPY scripts/gen_tokens.mjs scripts/gen_tokens.mjs
 COPY brand brand

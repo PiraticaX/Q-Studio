@@ -20,7 +20,7 @@ async function waitAll(ids: string[], onTick?: (jobs: any[]) => void) {
     if (jobs.every((j) => TERMINAL.includes(j.status))) return jobs;
     await new Promise((r) => setTimeout(r, 500));
   }
-  return [];
+  throw new Error("Stopped waiting for results. Open the Experiment Registry to check the latest run status.");
 }
 
 export function SimulationLab() {

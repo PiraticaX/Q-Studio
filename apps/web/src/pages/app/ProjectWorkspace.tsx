@@ -215,7 +215,7 @@ function IDE({ project }: { project: any }) {
     <aside className="right" aria-label="Circuit preview and results">
       <Panel title={<span className="row"><LuWaypoints size={14} />Circuit preview</span>} actions={circuitDoc && canEdit ? <Button size="sm" onClick={async () => {
         try { const rr = await post(`/projects/${project.id}/circuits`, { name: (cur?.path.split("/").pop() || "circuit").replace(/\.\w+$/, ""), qsir: conv.circuit }); toast("ok", "Circuit saved"); nav(`/app/circuits/${rr.circuit.id}`); }
-        catch (e: any) { toast("err", e.message); } }}>Open in designer</Button> : undefined}>
+        catch (e: any) { toast("err", e.message); } }}>Save and open in Designer</Button> : undefined}>
         {conv?.circuit ? <div className="stack"><div style={{ overflowX: "auto" }}><CircuitView c={circuitDoc!} /></div>
           <div className="row wrap"><FidelityBadge fidelity={conv.fidelity} /><Badge>{conv.metrics?.num_qubits} qubits</Badge><Badge>depth {conv.metrics?.depth}</Badge><Badge>{conv.metrics?.size} ops</Badge></div>
           {conv.unsupported.length > 0 && <Notice tone="warn">{conv.unsupported.length} construct(s) could not be represented; the preview is partial and your source is unchanged.</Notice>}</div>
