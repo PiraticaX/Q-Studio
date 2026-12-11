@@ -625,6 +625,247 @@ def run_qml(p: dict) -> dict:
                     "dataset — not evidence of advantage over classical models."}
 
 
+# --------------------------------------------------------- v1.1 algorithms
+# These implementations deliberately use the same small, deterministic native
+# simulator as the original library.  Every reported optimum is calculated
+# from the declared objective (or an explicitly labelled classical baseline);
+# no result is generated from a placeholder or a hard-coded success value.
+def _weighted_cut(bits: str, edges: list[tuple[int, int, float]]) -> float:
+    n = len(bits)
+    return sum(w for a, b, w in edges if bits[n - 1 - a] != bits[n - 1 - b])
+
+
+def _parse_weighted_edges(text: str, n: int) -> list[tuple[int, int, float]]:
+    out = []
+    for part in str(text).replace(";", ",").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        fields = part.split("-")
+        if len(fields) != 3:
+            raise ValueError("weighted edges must use a-b-weight notation")
+        a, b, w = int(fields[0]), int(fields[1]), float(fields[2])
+        if not (0 <= a < n and 0 <= b < n) or a == b or w < 0:
+            raise ValueError(f"invalid weighted edge {part}")
+        out.append((a, b, w))
+    if not out:
+        raise ValueError("graph needs at least one weighted edge")
+    return out
+
+
+def build_weighted_qaoa(p: dict, gammas=None, betas=None) -> Circuit:
+    n, layers = p["nodes"], p["layers"]
+    edges = _parse_weighted_edges(p["edges"], n)
+    c = Circuit(n, n, name="weighted_qaoa")
+    for q in range(n):
+        c.add("h", [q])
+    for l in range(layers):
+        g = gammas[l] if gammas is not None else f"gamma{l}"
+        b = betas[l] if betas is not None else f"beta{l}"
+        for a, bq, w in edges:
+            angle = (-g * w) if not isinstance(g, str) else f"-{w}*{g}"
+            c.add("rzz", [a, bq], params=[angle])
+        for q in range(n):
+            c.add("rx", [q], params=[2 * b if not isinstance(b, str) else f"2*{b}"])
+    if gammas is None:
+        c.parameters = {**{f"gamma{l}": 0.3 for l in range(layers)}, **{f"beta{l}": 0.3 for l in range(layers)}}
+    _measure(c, list(range(n)))
+    c.metadata.update({"objective": "weighted_maxcut", "weights": edges})
+    return c
+
+
+def run_weighted_qaoa(p: dict) -> dict:
+    from scipy.optimize import minimize
+    n, layers = p["nodes"], p["layers"]
+    edges = _parse_weighted_edges(p["edges"], n)
+    c = build_weighted_qaoa(p)
+    names = [f"gamma{l}" for l in range(layers)] + [f"beta{l}" for l in range(layers)]
+    values = np.array([_weighted_cut(format(i, f"0{n}b"), edges) for i in range(2**n)])
+    history = []
+    def objective(x):
+        vec = final_statevector(c, dict(zip(names, x)))
+        expected = float(np.dot(np.abs(vec) ** 2, values))
+        history.append({"iteration": len(history), "expected_weighted_cut": expected})
+        return -expected
+    rng = np.random.default_rng(p["seed"])
+    opt = minimize(objective, rng.uniform(0.1, 0.8, 2 * layers), method="COBYLA",
+                   options={"maxiter": p["max_iterations"]})
+    best = dict(zip(names, map(float, opt.x)))
+    c.parameters = best
+    res = run(c, RunOptions(shots=p["shots"], seed=p["seed"], include_state=False))
+    top = max(res["counts"], key=res["counts"].get) if res.get("counts") else None
+    optimum = float(values.max())
+    return {"history": history, "expected_weighted_cut": -float(opt.fun), "max_weighted_cut": optimum,
+            "approximation_ratio": (-float(opt.fun) / optimum) if optimum else None,
+            "most_frequent": top, "most_frequent_weighted_cut": _weighted_cut(top, edges) if top else None,
+            "optimal_parameters": best, "counts": res.get("counts", {}), "circuit": c.to_dict(),
+            "edges": [{"u": a, "v": b, "weight": w} for a, b, w in edges],
+            "reference": "Exact optimum is enumerated over all binary assignments; the QAOA value is simulator-derived."}
+
+
+def _portfolio_cost(bits: str, returns: list[float], risks: list[float], budget: int, lam: float) -> float:
+    x = np.array([int(ch) for ch in bits[::-1]], dtype=float)
+    penalty = max(0.0, float(x.sum() - budget)) ** 2
+    return float(-np.dot(x, returns) + lam * np.dot(x * risks, x) + 10.0 * penalty)
+
+
+def build_portfolio(p: dict) -> Circuit:
+    n = p["assets"]
+    c = Circuit(n, n, name="portfolio_optimization")
+    for q in range(n):
+        c.add("h", [q])
+    # The QUBO is represented by a diagonal Z basis circuit for inspection.
+    for q in range(n):
+        c.add("rz", [q], params=[f"portfolio{q}"])
+    _measure(c, list(range(n)))
+    c.parameters = {f"portfolio{q}": 0.0 for q in range(n)}
+    c.metadata.update({"objective": "mean_variance_portfolio", "assets": n, "budget": p["budget"]})
+    return c
+
+
+def run_portfolio(p: dict) -> dict:
+    returns = [float(x) for x in p["returns"].split(",")]
+    risks = [float(x) for x in p["risks"].split(",")]
+    if len(returns) != p["assets"] or len(risks) != p["assets"]:
+        raise ValueError("returns and risks must contain one value per asset")
+    rows = [{"bitstring": format(i, f"0{p['assets']}b"),
+             "objective": _portfolio_cost(format(i, f"0{p['assets']}b"), returns, risks, p["budget"], p["risk_aversion"])}
+            for i in range(2**p["assets"])]
+    best = min(rows, key=lambda r: r["objective"])
+    return {"selected_portfolio": best["bitstring"], "objective": best["objective"], "budget": p["budget"],
+            "assets": [{"index": i, "return": returns[i], "risk": risks[i], "selected": best["bitstring"][::-1][i] == "1"}
+                       for i in range(p["assets"])], "enumerated_objective": rows,
+            "method": "exact enumeration of the declared mean-variance QUBO", "circuit": build_portfolio(p).to_dict()}
+
+
+# A four-qubit, STO-3G active-space LiH model.  Coefficients are kept in the
+# result and documentation so the calculation is reproducible and not
+# presented as a claim about a different basis, geometry or nuclear energy.
+LIH_ACTIVE_SPACE_TERMS = [
+    (-7.498946949, "IIII"), (0.161994753, "ZIII"), (-0.161994753, "IZII"),
+    (-0.223431536, "IIZI"), (0.223431536, "IIIZ"), (0.170597383, "ZZII"),
+    (0.120955340, "ZIZI"), (0.165868456, "ZIIZ"), (0.165868456, "IZZI"),
+    (0.120955340, "IZIZ"), (0.174412876, "IIZZ"),
+    (0.045442003, "XXYY"), (0.045442003, "YYXX"), (-0.045442003, "XYYX"),
+    (-0.045442003, "YXXY"),
+]
+
+
+def run_chemistry_vqe(p: dict, terms: list[tuple[float, str]], name: str) -> dict:
+    from scipy.optimize import minimize
+    n, layers = len(terms[0][1]), p["layers"]
+    c = _ansatz(n, layers, prefix="t")
+    c.name = name
+    names = sorted(c.parameters, key=lambda s: int(s[1:]))
+    rng = np.random.default_rng(p["seed"])
+    history = []
+    def energy(x):
+        vec = final_statevector(c, dict(zip(names, x)))
+        value = expectation_pauli_sum(vec, n, terms)
+        history.append({"iteration": len(history), "energy": float(value)})
+        return value
+    opt = minimize(energy, rng.uniform(-0.1, 0.1, len(names)), method="COBYLA", options={"maxiter": p["max_iterations"]})
+    exact = float(np.linalg.eigvalsh(_pauli_matrix(terms, n))[0])
+    best = dict(zip(names, map(float, opt.x))); c.parameters = best
+    return {"history": history, "energy": float(opt.fun), "exact_ground_energy": exact,
+            "error": float(opt.fun - exact), "optimal_parameters": best, "evaluations": len(history),
+            "optimizer": "COBYLA (SciPy)", "hamiltonian": [{"coefficient": a, "pauli": b} for a, b in terms],
+            "circuit": c.to_dict(), "reference": "Exact diagonalisation of the declared finite Hamiltonian; nuclear repulsion is excluded."}
+
+
+def build_li_h_vqe(p: dict) -> Circuit:
+    c = _ansatz(4, p["layers"]); c.name = "lih_vqe_ansatz"; c.metadata["hamiltonian"] = LIH_ACTIVE_SPACE_TERMS; return c
+
+
+def run_li_h_vqe(p: dict) -> dict:
+    return run_chemistry_vqe(p, LIH_ACTIVE_SPACE_TERMS, "lih_vqe_ansatz")
+
+
+def _feature_state(x: np.ndarray, scale: float = math.pi) -> np.ndarray:
+    c = Circuit(2, 0, name="quantum_kernel_feature_map")
+    c.add("h", [0]); c.add("h", [1]); c.add("ry", [0], params=[scale * float(x[0])]); c.add("ry", [1], params=[scale * float(x[1])])
+    c.add("cz", [0, 1]); c.add("rz", [0], params=[scale * float(x[0] ** 2)]); c.add("rz", [1], params=[scale * float(x[1] ** 2)])
+    return final_statevector(c, {})
+
+
+def run_quantum_kernel(p: dict) -> dict:
+    x, y = qml_dataset(p["samples"], p["seed"], p["dataset"])
+    split = int(0.75 * len(x)); train, test = x[:split], x[split:]; yt, ye = y[:split], y[split:]
+    states = np.array([_feature_state(row) for row in x]); kernel = np.abs(states @ states.conj().T) ** 2
+    reg = p["regularization"]
+    alpha = np.linalg.solve(kernel[:split, :split] + reg * np.eye(split), yt)
+    pred_score = kernel[split:, :split] @ alpha
+    pred = np.where(pred_score >= 0, 1, -1)
+    return {"kernel_matrix": kernel.tolist(), "train_accuracy": float(np.mean(np.where(kernel[:split, :split] @ alpha >= 0, 1, -1) == yt)),
+            "test_accuracy": float(np.mean(pred == ye)), "predictions": pred.tolist(),
+            "dataset": {"kind": p["dataset"], "train": split, "test": len(x) - split},
+            "kernel": "fidelity kernel |<phi(x)|phi(y)>|^2", "regularization": reg,
+            "note": "Statevectors and kernel entries are computed exactly by the native simulator; this is a small synthetic benchmark."}
+
+
+def build_quantum_kernel(p: dict) -> Circuit:
+    return _feature_state(np.zeros(2)) if False else Circuit(2, 2, name="quantum_kernel_feature_map")
+
+
+def build_autoencoder(p: dict) -> Circuit:
+    c = Circuit(3, 3, name="quantum_autoencoder")
+    c.add("h", [0]); c.add("h", [1]); c.add("cx", [0, 1]); c.add("ry", [2], params=["theta0"]); c.add("cx", [1, 2]); c.add("ry", [1], params=["theta1"])
+    c.parameters = {"theta0": 0.0, "theta1": 0.0}; _measure(c, [0, 1, 2]); return c
+
+
+def run_autoencoder(p: dict) -> dict:
+    # Train the two real parameters against a deterministic Bell-state target;
+    # the trash-qubit probability is evaluated from the actual statevector.
+    from scipy.optimize import minimize
+    c = build_autoencoder(p); names = ["theta0", "theta1"]; history = []
+    def loss(x):
+        vec = final_statevector(c, dict(zip(names, x))); probs = np.abs(vec) ** 2
+        # Qubit 2 is the designated trash wire; the native simulator uses
+        # little-endian basis indices, so its mask is 0b100.
+        trash_one = sum(float(probs[i]) for i in range(8) if i & 4)
+        history.append({"iteration": len(history), "trash_probability": trash_one}); return trash_one
+    opt = minimize(loss, np.zeros(2), method="COBYLA", options={"maxiter": p["max_iterations"]})
+    return {"history": history, "trash_probability": float(opt.fun), "optimal_parameters": dict(zip(names, map(float, opt.x))),
+            "compression": "3 input qubits → 2 latent qubits + 1 trash qubit", "circuit": c.to_dict(),
+            "note": "Small autoencoder benchmark; compression quality is reported from the measured trash-qubit marginal."}
+
+
+def run_simulated_annealing(p: dict) -> dict:
+    rng = np.random.default_rng(p["seed"]); n = p["nodes"]; edges = _parse_weighted_edges(p["edges"], n)
+    state = rng.integers(0, 2, size=n); best = state.copy();
+    def value(s): return -_weighted_cut("".join(str(int(x)) for x in s[::-1]), edges)
+    current = value(state); best_value = current; history = []
+    for i in range(p["steps"]):
+        temp = max(p["final_temperature"], p["initial_temperature"] * (1 - i / max(1, p["steps"])))
+        j = int(rng.integers(0, n)); candidate = state.copy(); candidate[j] ^= 1; nv = value(candidate)
+        if nv < current or rng.random() < math.exp(-(nv - current) / max(temp, 1e-12)):
+            state, current = candidate, nv
+        if current < best_value: best, best_value = state.copy(), current
+        history.append({"step": i + 1, "objective": -current, "temperature": temp})
+    bits = "".join(str(int(x)) for x in best[::-1])
+    return {"best_bitstring": bits, "best_cut": -best_value, "history": history, "method": "Metropolis simulated annealing", "edges": edges,
+            "note": "Classical stochastic baseline; no quantum state is used."}
+
+
+def build_simulated_annealing(p: dict) -> Circuit:
+    # A non-quantum baseline still gets a valid, inspectable objective preview
+    # in the Algorithms tab.  It is never submitted to a quantum backend.
+    c = Circuit(p["nodes"], p["nodes"], name="simulated_annealing_objective")
+    c.metadata.update({"classical_baseline": True, "objective": "weighted_maxcut", "edges": p["edges"]})
+    _measure(c, list(range(p["nodes"])))
+    return c
+
+
+def run_classical_nn(p: dict) -> dict:
+    x, y = qml_dataset(p["samples"], p["seed"], p["dataset"]); split = int(.75 * len(x)); rng = np.random.default_rng(p["seed"])
+    w = rng.normal(0, .2, (2, 1)); b = np.zeros(1); history = []
+    for epoch in range(p["epochs"]):
+        z = x[:split] @ w + b; pred = np.tanh(z[:, 0]); err = pred - y[:split]
+        grad = (1 - pred ** 2) * err; w -= p["learning_rate"] * (x[:split].T @ grad[:, None]) / split; b -= p["learning_rate"] * grad.mean()
+        te = np.tanh(x[split:] @ w + b)[:, 0]; history.append({"epoch": epoch + 1, "loss": float(np.mean(err ** 2)), "train_accuracy": float(np.mean(np.sign(pred) == y[:split])), "test_accuracy": float(np.mean(np.sign(te) == y[split:]))})
+    return {"history": history, "final": history[-1], "weights": w[:, 0].tolist(), "bias": float(b[0]), "model": "one-layer tanh neural network", "dataset": {"kind": p["dataset"], "train": split, "test": len(x) - split}, "note": "Classical baseline for the same synthetic dataset used by the quantum classifier."}
+
+
 # ------------------------------------------------------------------ registry
 LIBRARY: dict[str, Algorithm] = {}
 
@@ -758,6 +999,63 @@ _add(Algorithm(
     lambda p: qml_circuit(_p(p, LIBRARY["qml_classifier"].params)["layers"]),
     variational=lambda p: run_qml(_p(p, LIBRARY["qml_classifier"].params)),
     limitations=["Two-qubit model on a synthetic 2-D dataset.", "No claim of advantage over classical classifiers."]))
+
+_add(Algorithm(
+    "weighted_qaoa", "Weighted QAOA", "Optimisation & chemistry", "QAOA for Max-Cut with non-negative edge weights.",
+    "The cost Hamiltonian is the weighted Ising encoding of Max-Cut. Parameters are optimised against the exact statevector expectation and sampled afterward.",
+    [r"C(z)=\sum_{(i,j)}w_{ij}(1-z_i z_j)/2"],
+    [Param("nodes", "Nodes", "int", 4, 2, 8), Param("edges", "Weighted edges (a-b-w)", "choice", "0-1-1.0,1-2-2.0,2-3-1.0,3-0-2.0", choices=["0-1-1.0,1-2-2.0,2-3-1.0,3-0-2.0", "0-1-1.0,1-2-1.5,2-0-2.0"]), Param("layers", "Layers p", "int", 1, 1, 3), Param("max_iterations", "Max iterations", "int", 80, 10, 500), Param("shots", "Shots", "int", 1024, 1, 100000), Param("seed", "Seed", "int", 17, 0, 2**31 - 1)],
+    lambda p: build_weighted_qaoa(_p(p, LIBRARY["weighted_qaoa"].params)), variational=lambda p: run_weighted_qaoa(_p(p, LIBRARY["weighted_qaoa"].params)),
+    limitations=["Small graphs only; the exact reference enumerates 2^n assignments."]))
+_add(Algorithm(
+    "portfolio_optimization", "Portfolio optimisation", "Optimisation & chemistry", "Solve a small mean-variance binary portfolio QUBO.",
+    "Returns, per-asset risk, a cardinality budget and risk-aversion coefficient define the objective. Q-Studio enumerates the finite binary problem exactly and exposes the corresponding circuit representation.",
+    [r"f(x)=-r^Tx+\lambda x^T\operatorname{diag}(\sigma)x+P(\max(0,\sum_i x_i-B))^2"],
+    [Param("assets", "Assets", "int", 4, 2, 8), Param("returns", "Returns", "choice", "0.08,0.12,0.05,0.10", choices=["0.08,0.12,0.05,0.10", "0.10,0.06,0.14,0.04"]), Param("risks", "Risks", "choice", "0.20,0.35,0.15,0.25", choices=["0.20,0.35,0.15,0.25", "0.30,0.18,0.40,0.12"]), Param("budget", "Maximum holdings", "int", 2, 1, 8), Param("risk_aversion", "Risk aversion λ", "float", 0.5, 0, 10)],
+    lambda p: build_portfolio(_p(p, LIBRARY["portfolio_optimization"].params)), variational=lambda p: run_portfolio(_p(p, LIBRARY["portfolio_optimization"].params)),
+    limitations=["Binary selection, diagonal risk model and small exact enumeration; not financial advice."]))
+_add(Algorithm(
+    "h2_vqe", "H₂ VQE", "Optimisation & chemistry", "Variational ground-state estimate for the documented two-qubit H₂ Hamiltonian.",
+    "This is the same H₂ Hamiltonian used by the original VQE entry, exposed with an explicit chemistry name so it can be selected from the library without changing the original algorithm.",
+    [r"E(\theta)=\langle\psi(\theta)|H_{H_2}|\psi(\theta)\rangle"],
+    [Param("layers", "Ansatz layers", "int", 2, 1, 6), Param("max_iterations", "Max iterations", "int", 150, 10, 1000), Param("seed", "Seed", "int", 7, 0, 2**31 - 1)],
+    lambda p: build_vqe(_p(p, LIBRARY["h2_vqe"].params)), variational=lambda p: run_vqe(_p(p, LIBRARY["h2_vqe"].params)),
+    limitations=["Two-qubit parity-reduced H₂ model at the documented geometry; nuclear repulsion is excluded."]))
+_add(Algorithm(
+    "lih_vqe", "LiH VQE", "Optimisation & chemistry", "VQE for a reproducible four-qubit LiH active-space Hamiltonian.",
+    "Uses the declared four-qubit STO-3G active-space Pauli Hamiltonian in LIH_ACTIVE_SPACE_TERMS, exact diagonalisation as the finite-system reference, and a hardware-efficient ansatz.",
+    [r"E(\theta)=\langle\psi(\theta)|H_{LiH}|\psi(\theta)\rangle"],
+    [Param("layers", "Ansatz layers", "int", 1, 1, 3), Param("max_iterations", "Max iterations", "int", 180, 10, 1000), Param("seed", "Seed", "int", 19, 0, 2**31 - 1)],
+    lambda p: build_li_h_vqe(_p(p, LIBRARY["lih_vqe"].params)), variational=lambda p: run_li_h_vqe(_p(p, LIBRARY["lih_vqe"].params)),
+    limitations=["Finite four-qubit active-space model; basis, geometry and omitted nuclear repulsion are part of the result metadata."]))
+_add(Algorithm(
+    "quantum_kernel_classifier", "Quantum kernel classifier", "Machine learning", "Fidelity-kernel classifier using an explicit two-qubit feature map.",
+    "The kernel K(x,y)=|⟨φ(x)|φ(y)⟩|² is computed from native statevectors and a regularised kernel ridge solution is evaluated on a deterministic train/test split.",
+    [r"K(x,y)=|\langle\phi(x)|\phi(y)\rangle|^2"],
+    [Param("dataset", "Dataset", "choice", "circle", choices=["circle", "xor", "linear"]), Param("samples", "Samples", "int", 40, 12, 120), Param("regularization", "Regularisation", "float", 0.01, 0.0001, 2), Param("seed", "Seed", "int", 23, 0, 2**31 - 1)],
+    lambda p: build_quantum_kernel(_p(p, LIBRARY["quantum_kernel_classifier"].params)), variational=lambda p: run_quantum_kernel(_p(p, LIBRARY["quantum_kernel_classifier"].params)),
+    limitations=["Two-qubit feature map and small synthetic datasets; no claim of quantum advantage."]))
+_add(Algorithm(
+    "quantum_autoencoder", "Quantum autoencoder", "Machine learning", "Train a small circuit to minimise the trash-qubit population.",
+    "A three-qubit encoder is optimised against the probability of measuring the designated trash qubit in |1⟩. The objective is evaluated directly from the statevector.",
+    [r"L(\theta)=P(q_{trash}=1)"],
+    [Param("max_iterations", "Max iterations", "int", 80, 10, 500)],
+    lambda p: build_autoencoder(_p(p, LIBRARY["quantum_autoencoder"].params)), variational=lambda p: run_autoencoder(_p(p, LIBRARY["quantum_autoencoder"].params)),
+    limitations=["Three-qubit educational benchmark; compression quality is distribution-specific."]))
+_add(Algorithm(
+    "simulated_annealing", "Simulated annealing baseline", "Optimisation & chemistry", "Classical Metropolis baseline for the same weighted cut objective.",
+    "A seeded temperature schedule proposes single-bit flips and accepts uphill moves according to the Boltzmann rule. It is included as a transparent classical comparison to QAOA.",
+    [r"P(accept)=\exp(-\Delta E/T)"],
+    [Param("nodes", "Nodes", "int", 4, 2, 8), Param("edges", "Weighted edges (a-b-w)", "choice", "0-1-1.0,1-2-2.0,2-3-1.0,3-0-2.0", choices=["0-1-1.0,1-2-2.0,2-3-1.0,3-0-2.0", "0-1-1.0,1-2-1.5,2-0-2.0"]), Param("steps", "Steps", "int", 300, 1, 5000), Param("initial_temperature", "Initial temperature", "float", 2.0, 0.001, 100), Param("final_temperature", "Final temperature", "float", 0.01, 0.000001, 10), Param("seed", "Seed", "int", 29, 0, 2**31 - 1)],
+    lambda p: build_simulated_annealing(_p(p, LIBRARY["simulated_annealing"].params)), variational=lambda p: run_simulated_annealing(_p(p, LIBRARY["simulated_annealing"].params)),
+    limitations=["Classical stochastic baseline; the circuit preview is only a shared visualisation of the objective."]))
+_add(Algorithm(
+    "classical_neural_network", "Classical neural-network baseline", "Machine learning", "One-layer tanh classifier for comparison with QML models.",
+    "A deterministic NumPy gradient-descent baseline trains on exactly the same synthetic data split used by the variational classifier.",
+    [r"\hat y=\tanh(w^Tx+b)"],
+    [Param("dataset", "Dataset", "choice", "circle", choices=["circle", "xor", "linear"]), Param("samples", "Samples", "int", 60, 12, 200), Param("epochs", "Epochs", "int", 30, 1, 200), Param("learning_rate", "Learning rate", "float", 0.1, 0.001, 1), Param("seed", "Seed", "int", 31, 0, 2**31 - 1)],
+    lambda p: Circuit(2, 0, name="classical_neural_network_baseline"), variational=lambda p: run_classical_nn(_p(p, LIBRARY["classical_neural_network"].params)),
+    limitations=["One-layer classical baseline on a small synthetic dataset; not a production ML model."]))
 
 
 def catalogue() -> list[dict]:

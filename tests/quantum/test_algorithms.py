@@ -84,3 +84,37 @@ def test_qaoa_ring_maxcut():
 def test_qml_classifier_learns():
     v = LIBRARY["qml_classifier"].variational({"epochs": 20, "samples": 40, "seed": 3, "dataset": "linear", "layers": 2})
     assert v["history"][-1]["loss"] < v["history"][0]["loss"]
+
+
+def test_v11_algorithms_are_additive_and_executable():
+    expected = {"qaoa", "weighted_qaoa", "portfolio_optimization", "h2_vqe", "lih_vqe",
+                "quantum_kernel_classifier", "qml_classifier", "quantum_autoencoder",
+                "simulated_annealing", "classical_neural_network"}
+    assert expected <= set(LIBRARY)
+    for aid in expected - {"qaoa", "qml_classifier"}:
+        a = LIBRARY[aid]
+        params = {p.name: p.default for p in a.params}
+        circuit = a.build(params)
+        assert circuit.name and circuit.num_qubits >= 0
+        assert a.variational is not None
+        result = a.variational(params)
+        assert isinstance(result, dict) and result
+
+
+def test_weighted_qaoa_has_exact_reference_and_rich_history():
+    result = LIBRARY["weighted_qaoa"].variational({"nodes": 4, "edges": "0-1-1.0,1-2-2.0,2-3-1.0,3-0-2.0",
+        "layers": 1, "max_iterations": 30, "shots": 128, "seed": 4})
+    assert result["max_weighted_cut"] == 6.0
+    assert result["history"] and result["counts"]
+
+
+def test_chemistry_results_include_exact_diagonalisation_reference():
+    result = LIBRARY["lih_vqe"].variational({"layers": 1, "max_iterations": 30, "seed": 2})
+    assert result["hamiltonian"] and result["exact_ground_energy"] <= result["energy"] + 1e-8
+
+
+def test_classical_baselines_are_explicitly_labelled():
+    sa = LIBRARY["simulated_annealing"].variational({"nodes": 4, "edges": "0-1-1.0,1-2-2.0,2-3-1.0,3-0-2.0", "steps": 20, "seed": 2})
+    nn = LIBRARY["classical_neural_network"].variational({"samples": 20, "epochs": 2, "seed": 2, "dataset": "linear", "learning_rate": 0.1})
+    assert "classical" in sa["method"].lower() or "classical" in sa["note"].lower()
+    assert "classical" in nn["note"].lower()
