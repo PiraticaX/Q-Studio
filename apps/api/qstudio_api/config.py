@@ -44,6 +44,9 @@ class Settings:
     aws_region: str = field(default_factory=lambda: os.environ.get("AWS_REGION", "ap-south-1"))
     google_client_id: str = field(default_factory=lambda: os.environ.get("GOOGLE_CLIENT_ID", ""))
     google_client_secret: str = field(default_factory=lambda: os.environ.get("GOOGLE_CLIENT_SECRET", ""))
+    # When enabled, Google is the only supported authentication method. Keep the
+    # default off for local development and explicitly enable it in production.
+    google_only_auth: bool = field(default_factory=lambda: _bool("QSTUDIO_GOOGLE_ONLY_AUTH", False))
     stripe_secret_key: str = field(default_factory=lambda: os.environ.get("STRIPE_SECRET_KEY", ""))
     stripe_webhook_secret: str = field(default_factory=lambda: os.environ.get("STRIPE_WEBHOOK_SECRET", ""))
     stripe_prices: str = field(default_factory=lambda: os.environ.get("STRIPE_PRICE_IDS", ""))  # plan=price_xxx,...
@@ -94,6 +97,8 @@ class Settings:
                 raise RuntimeError("QSTUDIO_COOKIE_SECURE must be true in production")
             if self.email_backend == "console":
                 raise RuntimeError("Configure QSTUDIO_EMAIL_BACKEND=smtp in production")
+            if self.google_only_auth and not self.google_enabled:
+                raise RuntimeError("QSTUDIO_GOOGLE_ONLY_AUTH requires GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET")
 
     @property
     def google_enabled(self) -> bool:

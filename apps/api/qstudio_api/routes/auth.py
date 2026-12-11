@@ -26,6 +26,12 @@ LOCK_THRESHOLD = 5
 LOCK_MINUTES = 15
 
 
+def _require_non_google_auth(ctx: Ctx) -> None:
+    """Reject legacy credentials when production is configured for Google-only auth."""
+    if ctx.settings.google_only_auth:
+        raise ApiError(403, "google_only_auth", "Use Continue with Google to sign in to Q-Studio")
+
+
 def _email(v: str) -> str:
     v = v.strip()
     if not EMAIL_RE.match(v) or len(v) > 320:
@@ -142,6 +148,7 @@ def _workspaces(t: Tx, user_id: uuid.UUID) -> list[dict]:
 
 @api("POST", "/api/v1/auth/register", auth="none", body=RegisterBody, rate="auth")
 def register(ctx: Ctx):
+    _require_non_google_auth(ctx)
     b: RegisterBody = ctx.body
     if not b.accept_terms:
         raise ApiError(422, "terms_required", "You must accept the terms of service and privacy policy")
@@ -175,6 +182,7 @@ def register(ctx: Ctx):
 
 @api("POST", "/api/v1/auth/login", auth="none", body=LoginBody, rate="auth")
 def login(ctx: Ctx):
+    _require_non_google_auth(ctx)
     b: LoginBody = ctx.body
     generic = ApiError(401, "invalid_credentials", "Invalid email or password")
     failure: ApiError | None = None
@@ -216,6 +224,7 @@ def login(ctx: Ctx):
 @api("POST", "/api/v1/auth/request-otp", auth="none", body=OtpRequestBody, rate="auth")
 def request_otp(ctx: Ctx):
     """Send a short-lived passwordless login OTP without revealing account existence."""
+    _require_non_google_auth(ctx)
     with ctx.db.tx() as t:
         u = t.fetchone("SELECT * FROM users WHERE lower(email) = lower($1) AND status NOT IN ('deleted','deactivated')",
                        ctx.body.email)
@@ -237,6 +246,7 @@ def request_otp(ctx: Ctx):
 
 @api("POST", "/api/v1/auth/verify-otp", auth="none", body=OtpVerifyBody, rate="auth")
 def verify_otp(ctx: Ctx):
+    _require_non_google_auth(ctx)
     with ctx.db.tx() as t:
         row = t.fetchone("""SELECT a.*, u.* FROM auth_tokens a JOIN users u ON u.id = a.user_id
                           WHERE lower(u.email) = lower($1) AND a.kind = 'email_otp' AND a.token_hash = $2
@@ -282,6 +292,7 @@ def session_info(ctx: Ctx):
     s = ctx.settings
     features = {"google_oauth": s.google_enabled, "copilot": True, "copilot_mode": "local_knowledge",
                 "email_verification": s.email_verification_required, "environment": s.env,
+                "google_only_auth": s.google_only_auth,
                 "dev_outbox": s.dev_tools_enabled and s.email_backend == "console"}
     if ctx.user is None:
         return {"user": None, "features": features}
@@ -322,6 +333,7 @@ def resend_verification(ctx: Ctx):
 
 @api("POST", "/api/v1/auth/forgot-password", auth="none", body=EmailBody, rate="auth")
 def forgot_password(ctx: Ctx):
+    _require_non_google_auth(ctx)
     with ctx.db.tx() as t:
         u = t.fetchone("SELECT * FROM users WHERE lower(email) = lower($1) AND status NOT IN ('deleted')", ctx.body.email)
         if u is not None:
@@ -342,6 +354,7 @@ def forgot_password(ctx: Ctx):
 
 @api("POST", "/api/v1/auth/reset-password", auth="none", body=ResetBody, rate="auth")
 def reset_password(ctx: Ctx):
+    _require_non_google_auth(ctx)
     with ctx.db.tx() as t:
         row = t.fetchone("""SELECT a.*, u.email FROM auth_tokens a JOIN users u ON u.id = a.user_id
                             WHERE a.token_hash = $1 AND a.kind = 'reset_password' FOR UPDATE""", token_hash(ctx.body.token))

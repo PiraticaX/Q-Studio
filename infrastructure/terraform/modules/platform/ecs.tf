@@ -28,6 +28,9 @@ locals {
     { name = "QSTUDIO_PUBLIC_URL", value = "https://${local.fqdn}" },
     { name = "QSTUDIO_COOKIE_SECURE", value = "true" },
     { name = "QSTUDIO_TRUST_PROXY", value = "true" },
+    # Production uses Google OAuth as the sole interactive authentication method.
+    # Keep non-production environments flexible for local integration tests.
+    { name = "QSTUDIO_GOOGLE_ONLY_AUTH", value = var.environment == "production" ? "true" : "false" },
     { name = "QSTUDIO_SERVE_WEB", value = "false" },
     { name = "QSTUDIO_STORAGE_BACKEND", value = "s3" },
     { name = "QSTUDIO_S3_BUCKET", value = aws_s3_bucket.objects.id },
