@@ -185,6 +185,10 @@ resource "aws_ecs_task_definition" "web" {
   memory                   = 512
   execution_role_arn       = aws_iam_role.execution.arn
   task_role_arn            = aws_iam_role.web.arn
+  runtime_platform {
+    operating_system_family = "LINUX"
+    cpu_architecture        = "ARM64"
+  }
   container_definitions = jsonencode([{
     name             = "web"
     image            = local.image["web"]
