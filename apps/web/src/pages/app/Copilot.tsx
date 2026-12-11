@@ -7,7 +7,7 @@ import { get } from "../../lib/api";
 import { useSearch } from "../../lib/router";
 import { useSession } from "../../lib/session";
 import { Badge, Field, Notice, Panel, SkeletonRows, useAsync, Tabs } from "../../components/ui";
-import { CHIPS, KContext, KnowledgeView } from "../../components/KnowledgePanel";
+import { CHIPS, KContext, KnowledgeView, LocalChat } from "../../components/KnowledgePanel";
 
 export function CopilotPage() {
   const s = useSession(); const search = useSearch();
@@ -29,7 +29,7 @@ export function CopilotPage() {
   return <div className="page">
     <div className="page-head"><div><h1>Knowledge Copilot</h1><p>Verified guidance from Q-Studio knowledge and your selected work.</p></div>
       <Badge tone="ok"><LuLibrary size={12} /> Local knowledge only</Badge></div>
-    <Notice>{st?.notice} It cannot run code, submit or retry jobs, change settings, or answer general questions; when it lacks verified information it says so.</Notice>
+    <Notice>{st?.notice} It cannot run code, submit or retry jobs, or change settings. General questions are handled locally by the imported instruction model; verified Q-Studio answers still show their sources.</Notice>
     {st?.articles === 0 && <Notice tone="warn">The documentation index is empty. Ask your administrator to verify the knowledge bundle and rebuild the index.</Notice>}
     <div style={{ height: 16 }} />
     {st?.legacy_conversations > 0 && <><Tabs value={tab} onChange={setTab} tabs={[{ id: "ask", label: "Ask" }, { id: "legacy", label: `Legacy conversations (${st.legacy_conversations})` }]} /><div style={{ height: 12 }} /></>}
@@ -49,7 +49,7 @@ export function CopilotPage() {
           <div className="meta">Only identifiers are sent to the Q-Studio server, which checks your access before reading anything. Source files are parsed statically and never executed.</div>
           <div className="meta">{st?.articles} verified articles{st?.last_indexed ? ` · indexed ${new Date(st.last_indexed.finished_at).toLocaleString()}` : ""}</div>
         </div></Panel>
-        <Panel title="Ask"><KnowledgeView context={context} chips={chips} workspaceId={s.workspace?.id} initialArticle={article} /></Panel>
+        <div className="stack lg"><LocalChat /><Panel title="Verified Q-Studio knowledge"><KnowledgeView context={context} chips={chips} workspaceId={s.workspace?.id} initialArticle={article} /></Panel></div>
       </div>}
   </div>;
 }

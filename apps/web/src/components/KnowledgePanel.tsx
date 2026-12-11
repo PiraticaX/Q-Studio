@@ -5,7 +5,7 @@ import { LuBookOpen, LuSearch, LuThumbsUp, LuThumbsDown, LuLibrary } from "react
 import { get, post } from "../lib/api";
 import { Link } from "../lib/router";
 import { useSession } from "../lib/session";
-import { neuralPhrase } from "../lib/neuralPhrase";
+import { neuralPhrase, neuralChat, type LocalChatMessage } from "../lib/neuralPhrase";
 import { installedPhraseModel, phraseSummary } from "../lib/phrasing";
 import { deviceModelEnabled, selectReading, type Evidence } from "../lib/deviceModel";
 import { Badge, Button, Empty, ErrorNotice, Modal, Notice, Panel, Spinner, useToast } from "./ui";
@@ -216,4 +216,30 @@ export function KnowledgeButton({ context, kind, workspaceId, label = "Knowledge
     {open && <Modal wide title={<span className="row">Knowledge Copilot <Badge tone="ok">Local knowledge only</Badge></span>} onClose={() => setOpen(false)}>
       <div className="stack lg"><div className="meta">Verified guidance from Q-Studio knowledge and your selected work.</div>
         <KnowledgeView context={context} chips={kinds.flatMap((k) => CHIPS[k])} workspaceId={workspaceId} /></div></Modal>}</>;
+}
+
+export function LocalChat() {
+  const userId = useSession().user?.id || "";
+  const [input, setInput] = useState("");
+  const [messages, setMessages] = useState<LocalChatMessage[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const send = async () => {
+    const content = input.trim(); if (!content || busy || !userId) return;
+    const next = [...messages, { role: "user" as const, content }]; setMessages(next); setInput(""); setBusy(true); setError(null);
+    const controller = new AbortController();
+    try { const answer = await neuralChat(userId, next.slice(-8), controller.signal); if (!answer) throw new Error("Import and enable a qualified local chat model in Settings first.");
+      setMessages([...next, { role: "assistant", content: answer }]);
+    } catch (e) { setError(e instanceof Error ? e.message : "Local inference failed."); }
+    finally { setBusy(false); }
+  };
+  return <Panel title="Local chat"><div className="stack lg">
+    <div className="meta">General questions are answered on this device. Typing errors are interpreted by the local instruction model; no prompt or answer is sent to an AI service.</div>
+    {messages.map((m, i) => <div key={i} className={m.role === "user" ? "notice" : "prose"}><b>{m.role === "user" ? "You" : "Q-Studio Copilot"}</b><div style={{ whiteSpace: "pre-wrap" }}>{m.content}</div></div>)}
+    {error && <Notice tone="warn">{error}</Notice>}
+    <form className="row" onSubmit={e => { e.preventDefault(); void send(); }}>
+      <input className="input grow" value={input} maxLength={1200} onChange={e => setInput(e.target.value)} placeholder="Ask anything — e.g. ‘whats a bell stae?’" aria-label="Ask local Copilot" />
+      <Button type="submit" variant="primary" loading={busy} disabled={!input.trim() || busy}>Send</Button>
+    </form>
+  </div></Panel>;
 }

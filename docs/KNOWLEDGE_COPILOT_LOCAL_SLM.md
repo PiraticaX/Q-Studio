@@ -14,7 +14,13 @@ Outstanding qualification includes relation inversions with unchanged vocabulary
 
 The current importer accepts SmolLM2-135M-Instruct Q4_K_M, 105,454,432 bytes, SHA-256 `2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d`. Its [upstream model card](https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct) and [quantization card](https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF) declare Apache-2.0. Weights are kept outside the release bundle in ignored qualification storage.
 
-Inference uses a locally served WebAssembly runtime in a dedicated worker. The model rewrites the authorized response summary with a 180-token output bound, a 2,048-token context and a 60-second worker lifetime. The UI labels the generated wording as a draft and retains the verified answer and citations beside it. Automated semantic verification and broad factual-quality evaluation remain incomplete.
+Inference uses a locally served WebAssembly runtime in a dedicated worker. The model rewrites the authorized response summary with a depth-dependent output bound (140/220/300 tokens), a 2,048- or 4,096-token context and a 60-second worker lifetime. The UI labels the generated wording as a draft and retains the verified answer and citations beside it. Automated semantic verification and broad factual-quality evaluation remain incomplete.
+
+## Reasoning depth and larger local models
+
+The local worker now supports a genuine chat mode plus the existing evidence rewrite mode. Chat accepts the last eight turns, corrects likely typos through the instruction model, and can answer general questions without contacting a server. The worker supports `fast`, `balanced` (the default) and `deep` reasoning depth for source-grounded rewrites. The deeper prompt asks the model to inventory claims, numbers, units, qualifiers, limitations and subject/object relationships before producing a rewrite; it never exposes that internal checklist and the existing factual validator remains authoritative. `deep` uses a 4,096-token context and a larger output budget, so it is slower and uses more memory.
+
+The qualified catalog includes the Apache-2.0 `Qwen2.5-0.5B-Instruct Q4_K_M` GGUF (491,400,032 bytes; SHA-256 `74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db`) alongside the original SmolLM2-135M baseline. The file is published by [Qwen on Hugging Face](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF); operators must obtain it from that source, verify the exact checksum, and import it under Settings → Privacy & data. The 1B slot remains disabled until its license, exact GGUF, checksum, memory use, latency and factual evaluation are recorded. Arbitrary GGUF files are still rejected.
 
 The stories260K and statistical scoring descriptions below record the earlier prototype. The GGUF importer now accepts the instruction model above. Existing prototype cached weights should be removed and replaced through Settings before testing.
 

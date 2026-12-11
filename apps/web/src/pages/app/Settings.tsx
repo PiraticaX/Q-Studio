@@ -3,7 +3,7 @@ import React, { useEffect, useState } from "react";
 import { del, get, patch, post, put, saveBlob, fmtDate } from "../../lib/api";
 import { useNavigate } from "../../lib/router";
 import { useSession } from "../../lib/session";
-import { hasNeuralModel, importNeuralModel, removeNeuralModel, neuralHash, neuralEnabled, setNeuralEnabled } from "../../lib/neuralPhrase";
+import { hasNeuralModel, importNeuralModel, removeNeuralModel, neuralHash, neuralEnabled, setNeuralEnabled, reasoningDepth, setReasoningDepth, LOCAL_MODEL_CATALOG, selectedNeuralModel, setSelectedNeuralModel, type ReasoningDepth } from "../../lib/neuralPhrase";
 import { installedPhraseModel, installPhraseModel, removePhraseModel } from "../../lib/phrasing";
 import { deviceModelAvailable, deviceModelEnabled, setDeviceModelEnabled } from "../../lib/deviceModel";
 import { Badge, Button, Confirm, ErrorNotice, Field, Notice, Panel, SkeletonRows, Tabs, useAsync, useToast } from "../../components/ui";
@@ -93,6 +93,8 @@ function Privacy() {
   const [installed, setInstalled] = useState(() => installedPhraseModel(id));
   const [neural, setNeural] = useState(false);
   const [useNeural, setUseNeural] = useState(() => neuralEnabled(id));
+  const [depth, setDepth] = useState<ReasoningDepth>(() => reasoningDepth(id));
+  const [modelId, setModelId] = useState(() => selectedNeuralModel(id).id);
   useEffect(() => {
     let live = true;
     const refresh = () => {
@@ -121,11 +123,28 @@ function Privacy() {
         const file = e.target.files?.[0]; e.target.value = ""; if (!file) return;
         try { await importNeuralModel(id, file); setNeural(true); setUseNeural(true); } catch (err) { toast("err", err instanceof Error ? err.message : "Import failed"); }
       }} /></Field>
-      <div className="meta">SmolLM2-135M-Instruct Q4_K_M · Apache-2.0 · 105,454,432 bytes · SHA-256 {neuralHash}</div>
+      <div className="meta">Qualified models are checked by exact byte size and SHA-256 before browser storage. No external AI API is used.</div>
+      <Field label="Local chat model" hint="The larger Qwen model is better for general questions but uses about 500 MB of browser storage." htmlFor="neural-model-profile">
+        <select id="neural-model-profile" className="select" value={modelId} onChange={e => {
+          try { setSelectedNeuralModel(id, e.target.value); setModelId(e.target.value); setNeural(false); toast("ok", "Model selected. Import its exact GGUF file to enable it."); }
+          catch (err) { toast("err", err instanceof Error ? err.message : "Could not select model"); }
+        }}>
+          {LOCAL_MODEL_CATALOG.map(model => <option key={model.id} value={model.id} disabled={model.status !== "qualified"}>{model.name} · {model.status}</option>)}
+        </select>
+      </Field>
+      <div className="meta">Selected model: {selectedNeuralModel(id).name} · {selectedNeuralModel(id).license} · SHA-256 {selectedNeuralModel(id).sha256 || "pending qualification"}</div>
       {neural && <><label className="check"><input type="checkbox" checked={useNeural} onChange={e => {
         try { setNeuralEnabled(id, e.target.checked); setUseNeural(e.target.checked); }
         catch { toast("err", "Could not save model preference."); }
       }} />Enable local answer rewriting</label>
+      <Field label="Local reasoning depth" hint="Deeper mode spends more time checking claims before phrasing; all inference remains on this device." htmlFor="neural-depth">
+        <select id="neural-depth" className="select" value={depth} disabled={!useNeural} onChange={e => {
+          const value = e.target.value as ReasoningDepth;
+          try { setReasoningDepth(id, value); setDepth(value); } catch { toast("err", "Could not save reasoning preference."); }
+        }}>
+          <option value="fast">Fast · short rewrite</option><option value="balanced">Balanced · recommended</option><option value="deep">Deep · claim-by-claim checks</option>
+        </select>
+      </Field>
       <Button size="sm" onClick={async () => { try { await removeNeuralModel(id); setNeural(false); }
         catch { toast("err", "Could not remove model storage. Please retry."); } }}>Remove neural model</Button></>}
       <Field label="Import a local phrasing model" htmlFor="phrase-model"><input className="input" id="phrase-model" type="file" accept=".json" onChange={async e => {
