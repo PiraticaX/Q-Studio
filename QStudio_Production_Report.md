@@ -61,4 +61,4 @@ Additional outputs:
 These are listed in full in PRODUCTION_STATUS.md:
 - No photoreal 3-D or human performers. Scene 9 uses role-labelled product panels instead.
 - Product status colours and syntax highlighting appear, unaltered, in the real captures.
-- The website on the end card (`www.aion-ia.in`) and the pronunciation of "QIRIS" need confirmation.
+- The public end-card attribution should use: `QIRIS Private Limited Powered by Aion-IA : A Quantum Research Company`.

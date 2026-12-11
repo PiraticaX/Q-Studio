@@ -21,7 +21,7 @@ from ..services import email as mail
 from ..services.events import audit
 
 EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,255}\.[^@\s]{2,}$")
-TERMS_VERSION = "2026-11"
+TERMS_VERSION = "2026-12"
 LOCK_THRESHOLD = 5
 LOCK_MINUTES = 15
 

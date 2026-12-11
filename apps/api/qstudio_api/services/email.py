@@ -35,7 +35,7 @@ def _html(title: str, body: str, action_label: str | None, action_url: str | Non
             f'<img src="{escape(public_url)}/brand/qiris-mark-64.png" width="40" height="40" alt="QIRIS" />'
             f'<h1 style="font-size:20px;color:#171717">{escape(title)}</h1>'
             f'<p style="color:#171717;font-size:14px;line-height:1.6">{escape(body)}</p>{button}'
-            f'<p style="color:#858585;font-size:11px;margin-top:32px">Q-Studio by QIRIS · Aion-IA Quantum Research Company</p>'
+            f'<p style="color:#858585;font-size:11px;margin-top:32px">QIRIS Private Limited Powered by Aion-IA : A Quantum Research Company</p>'
             f'</div></div>')
 
 

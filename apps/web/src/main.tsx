@@ -6,7 +6,7 @@ import "katex/dist/katex.min.css";
 import { RouterProvider, useRouter, match } from "./lib/router";
 import { SessionProvider, useSession } from "./lib/session";
 import { ToastProvider } from "./components/ui";
-import { Landing, Pricing, Docs, Contact, Features } from "./pages/public/Site";
+import { Landing, Pricing, Docs, Contact, Features, Terms, Privacy } from "./pages/public/Site";
 import { Login, Register, VerifyEmail, Forgot, Reset, AcceptInvite } from "./pages/public/Auth";
 import { AppShell } from "./pages/app/Shell";
 
@@ -15,7 +15,7 @@ function Loading() {
 }
 
 const PUBLIC: [string, React.ComponentType<any>][] = [
-  ["/", Landing], ["/features", Features], ["/pricing", Pricing], ["/docs", Docs], ["/docs/:section", Docs], ["/contact", Contact],
+  ["/", Landing], ["/features", Features], ["/pricing", Pricing], ["/docs", Docs], ["/docs/:section", Docs], ["/contact", Contact], ["/terms", Terms], ["/privacy", Privacy],
   ["/login", Login], ["/register", Register], ["/verify-email", VerifyEmail], ["/forgot-password", Forgot], ["/reset-password", Reset], ["/invite", AcceptInvite],
 ];
 

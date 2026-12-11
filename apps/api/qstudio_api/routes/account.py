@@ -134,7 +134,7 @@ def revoke_key(ctx: Ctx):
 @api("POST", "/api/v1/me/consents", body=ConsentBody)
 def set_consent(ctx: Ctx):
     with ctx.tx() as t:
-        t.execute("INSERT INTO consents (user_id, kind, version, granted, source) VALUES ($1,$2,'2026-11',$3,'settings')",
+        t.execute("INSERT INTO consents (user_id, kind, version, granted, source) VALUES ($1,$2,'2026-12',$3,'settings')",
                   ctx.user_id, ctx.body.kind, ctx.body.granted)
         audit(t, ctx, "account.consent", target_type="user", target_id=ctx.user_id,
               details={"kind": ctx.body.kind, "granted": ctx.body.granted})

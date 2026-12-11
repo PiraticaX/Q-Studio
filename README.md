@@ -4,7 +4,7 @@
 
 An integrated quantum software studio: write quantum programs in Qiskit, Cirq, PennyLane or OpenQASM, see them as circuits, edit circuits visually and get code back, simulate with or without noise, inspect states (Bloch spheres, Q-sphere, statevector, density matrix, entanglement), track experiments, and share projects inside an organisation. Hardware providers plug in through adapters.
 
-Q-Studio is a product of the **QIRIS Quantum Sensing and Communication Division** of **Aion-IA Quantum Research Company** · [www.aion-ia.in](https://www.aion-ia.in).
+Q-Studio is a product of **QIRIS Private Limited Powered by Aion-IA : A Quantum Research Company**.
 
 > **Status:** release 1.0.0 (initial delivery). [`BUILD_STATUS.md`](BUILD_STATUS.md) separates what was verified from what was written but not executed. It also lists what still needs external accounts. Read it before deploying.
 
@@ -149,4 +149,4 @@ The QIRIS mark and wordmark in `brand/` are the official artwork. Derived sizes 
 
 ## Licence
 
-Proprietary. © 2026 Aion-IA Quantum Research Company. See [LICENSE](LICENSE).
+Proprietary. © 2026 QIRIS Private Limited. Powered by Aion-IA : A Quantum Research Company. See [LICENSE](LICENSE).

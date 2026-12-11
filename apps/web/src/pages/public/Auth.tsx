@@ -12,7 +12,7 @@ function AuthLayout({ title, subtitle, children }: { title: string; subtitle?: R
       <img className="word" src="/brand/qiris-wordmark-dark-792.png" alt="QIRIS" />
       <div><h2 style={{ fontSize: 28, lineHeight: 1.2, maxWidth: 440 }}>Q-Studio — the quantum computing workspace by QIRIS.</h2>
         <p style={{ color: "#B8B8B8", marginTop: 12, maxWidth: 440 }}>Code, circuits, simulation, visualisation and reproducible experiments in one place.</p></div>
-      <div style={{ color: "#858585", fontSize: 12 }}>Aion-IA Quantum Research Company · QIRIS – Quantum Sensing and Communication Division</div>
+      <div style={{ color: "#858585", fontSize: 12 }}>QIRIS Private Limited Powered by Aion-IA : A Quantum Research Company</div>
     </aside>
     <main className="auth-form"><div className="box stack lg">
       <Link to="/" className="row meta"><LuArrowLeft size={14} /> Back to site</Link>
@@ -67,7 +67,7 @@ export function Register() {
         <Field label="Country / region" htmlFor="ctry"><input id="ctry" className="input" autoComplete="country-name" value={f.country} onChange={(e) => set("country", e.target.value)} /></Field>
       </div>
       <Field label="Organisation (optional)" htmlFor="org"><input id="org" className="input" autoComplete="organization" value={f.organisation} onChange={(e) => set("organisation", e.target.value)} /></Field>
-      <label className="check"><input type="checkbox" checked={f.accept_terms} onChange={(e) => set("accept_terms", e.target.checked)} required />I accept the Terms of Service and Privacy Policy.</label>
+      <label className="check"><input type="checkbox" checked={f.accept_terms} onChange={(e) => set("accept_terms", e.target.checked)} required />I accept the <Link className="link" to="/terms">Terms of Service</Link> and <Link className="link" to="/privacy">Privacy Policy</Link>.</label>
       <label className="check"><input type="checkbox" checked={f.marketing_opt_in} onChange={(e) => set("marketing_opt_in", e.target.checked)} />Send me occasional product updates (optional).</label>
       <ErrorNotice error={err} />
       <Button variant="primary" type="submit" loading={busy} className="block">Create account</Button>

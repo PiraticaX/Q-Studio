@@ -22,8 +22,8 @@ export function SiteChrome({ children }: { children: React.ReactNode }) {
     </header>
     <main className="site-main">{children}</main>
     <footer className="site-foot">
-      <div className="row"><img src="/brand/qiris-mark-32.png" width={20} height={20} alt="" />Q-Studio by QIRIS · QIRIS – Quantum Sensing and Communication Division · Aion-IA Quantum Research Company</div>
-      <div className="row"><a className="link" href="https://www.aion-ia.in" target="_blank" rel="noreferrer">aion-ia.in</a><Link to="/docs">Docs</Link><Link to="/pricing">Pricing</Link></div>
+      <div className="row"><img src="/brand/qiris-mark-32.png" width={20} height={20} alt="" />QIRIS Private Limited Powered by Aion-IA : A Quantum Research Company</div>
+      <div className="row"><Link className="link" to="/terms">Terms</Link><Link className="link" to="/privacy">Privacy</Link><Link to="/docs">Docs</Link><Link to="/pricing">Pricing</Link></div>
     </footer></div>;
 }
 
@@ -144,7 +144,7 @@ export function Docs({ params }: { params: { section?: string } }) {
 export function Contact() {
   const [f, setF] = useState({ name: "", email: "", organisation: "", message: "" }); const [busy, setBusy] = useState(false); const [err, setErr] = useState<any>(null); const [done, setDone] = useState(false);
   return <SiteChrome><section className="section-wrap" style={{ maxWidth: 720 }}><div className="eyebrow">Contact</div><h1 style={{ margin: "8px 0 8px" }}>Talk to the QIRIS team</h1>
-    <p className="muted" style={{ marginBottom: 24 }}>Institutional licences, enterprise deployments, research partnerships or support. Aion-IA Quantum Research Company — <a className="link" href="https://www.aion-ia.in" target="_blank" rel="noreferrer">www.aion-ia.in</a></p>
+    <p className="muted" style={{ marginBottom: 24 }}>Institutional licences, enterprise deployments, research partnerships or support. QIRIS Private Limited Powered by Aion-IA : A Quantum Research Company.</p>
     {done ? <Notice tone="ok">Thank you — your message has been sent. We will reply by email.</Notice> :
       <form className="stack lg" onSubmit={async (e) => { e.preventDefault(); setBusy(true); setErr(null); try { await post("/contact", f); setDone(true); } catch (x) { setErr(x); } finally { setBusy(false); } }}>
         <div className="grid c2"><Field label="Name"><input className="input" required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
@@ -152,5 +152,29 @@ export function Contact() {
         <Field label="Organisation"><input className="input" value={f.organisation} onChange={(e) => setF({ ...f, organisation: e.target.value })} /></Field>
         <Field label="Message"><textarea className="textarea" required rows={6} value={f.message} onChange={(e) => setF({ ...f, message: e.target.value })} /></Field>
         <ErrorNotice error={err} /><div><Button variant="primary" type="submit" loading={busy} icon={<LuMail size={15} />}>Send message</Button></div></form>}
+  </section></SiteChrome>;
+}
+
+export function Terms() {
+  return <SiteChrome><section className="section-wrap prose"><div className="eyebrow">Legal</div><h1>Terms of Service</h1><p className="muted">Effective date: 11 December 2026 · Version: 2026-12</p>
+    <p>These Terms govern your use of Q-Studio, operated by QIRIS Private Limited. By creating an account or using the service, you agree to these Terms and the <Link className="link" to="/privacy">Privacy Policy</Link>.</p>
+    <h2>Service and accounts</h2><p>Q-Studio provides quantum software development, simulation, experiment management and integrations with third-party providers. You must provide accurate information, protect your credentials, and promptly report suspected compromise. Accounts may be suspended for abuse, security risk, non-payment or legal requirements.</p>
+    <h2>Experiments and providers</h2><p>Simulation and hardware results are provided for research and engineering use. Hardware availability, queueing, calibration, noise, pricing and results are controlled by the selected provider. You are responsible for reviewing provider terms, authorizing charges and validating results before relying on them.</p>
+    <h2>Acceptable use</h2><p>Do not use Q-Studio to violate law, evade access controls, attack systems, upload malware, infringe rights, or process personal data without a lawful basis. Do not submit credentials, secrets or regulated data in source code or experiment inputs.</p>
+    <h2>Your content and intellectual property</h2><p>You retain rights in your source code, circuits, datasets and results. You grant QIRIS only the limited rights needed to operate, secure, support and improve the service. QIRIS retains rights in Q-Studio, its software, documentation and branding.</p>
+    <h2>Availability, liability and changes</h2><p>The service may change or be unavailable for maintenance. To the extent permitted by law, QIRIS excludes indirect or consequential loss and does not warrant a particular scientific or commercial outcome. We may update these Terms with notice; continued use after the effective date means acceptance.</p>
+    <h2>Contact and governing law</h2><p>These Terms are governed by the laws of India. Contact QIRIS Private Limited through the support channel configured for your account for questions or complaints.</p>
+  </section></SiteChrome>;
+}
+
+export function Privacy() {
+  return <SiteChrome><section className="section-wrap prose"><div className="eyebrow">Legal</div><h1>Privacy Policy</h1><p className="muted">Effective date: 11 December 2026 · Version: 2026-12</p>
+    <p>QIRIS Private Limited is the Data Fiduciary for personal data processed through Q-Studio. This policy is written to align with India’s Digital Personal Data Protection Act, 2023 and applicable rules, subject to legal review and future regulatory updates.</p>
+    <h2>Data we process</h2><p>We process account details, authentication and verification records, Google profile data when you choose Google Sign-In, workspace and experiment metadata, support messages, device and security telemetry, and billing or provider information where applicable. We do not need your quantum source code to provide public pages, and secrets must never be placed in source or circuit inputs.</p>
+    <h2>Purposes and safeguards</h2><p>We use data to authenticate users, provide workspaces and execution, send verification and security messages, prevent abuse, support customers, maintain audit records and comply with law. Access is restricted by role; credentials are hashed or encrypted; secrets are stored in managed secret storage; and logs are redacted.</p>
+    <h2>Processors, location and retention</h2><p>Q-Studio uses infrastructure and communications providers such as AWS, Amazon SES, Amazon Braket and Google OAuth where enabled. Data is retained only as long as needed for the stated purpose, security, contractual records or legal obligations. Backups expire under the configured retention schedule.</p>
+    <h2>Your rights</h2><p>You may request access, correction, erasure, withdrawal of consent and grievance redressal. Signed-in users can export account data from Settings. Requests should identify the account email and may require verification. We will respond within applicable legal time limits.</p>
+    <h2>Consent, cookies and marketing</h2><p>Required Terms and Privacy consent are recorded with a version and timestamp. Optional marketing is off unless you opt in and can be withdrawn. We use essential cookies for sessions, security and preferences; optional tracking is not required for Q-Studio operation.</p>
+    <h2>Children, incidents and changes</h2><p>Q-Studio is not directed to children. If we detect a personal-data breach, we will take containment and notification steps required by law. We publish policy-version changes on this page.</p>
   </section></SiteChrome>;
 }

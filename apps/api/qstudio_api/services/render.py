@@ -181,7 +181,7 @@ def report_pdf(job: dict, result: dict, project: dict, experiment: dict | None, 
                 ax_logo.imshow(img)
                 ax_logo.set_axis_off()
             fig.text(0.16, 0.935, "Q-Studio by QIRIS — Execution report", fontsize=15, weight="semibold", color=th["textStrong"])
-            fig.text(0.16, 0.915, "Aion-IA Quantum Research Company · QIRIS Quantum Sensing and Communication Division",
+            fig.text(0.16, 0.915, "QIRIS Private Limited Powered by Aion-IA : A Quantum Research Company",
                      fontsize=7.5, color=th["text"])
             r = result.get("result") or {}
             lines = [

@@ -4,7 +4,7 @@ This document describes Q-Studio's security model, the controls that are impleme
 
 ## 1. Reporting a vulnerability
 
-Email the QIRIS security contact at Aion-IA (`security@<aion-ia-domain>`; set the real address before publication). Do not open a public issue. Include the request ID (`X-Request-Id`) or `diagnostic_id` if you have one.
+Email the QIRIS security contact configured for your deployment. Do not open a public issue. Include the request ID (`X-Request-Id`) or `diagnostic_id` if you have one. Never include passwords, OTPs, private keys, OAuth secrets, AWS credentials or Braket role credentials in a report.
 
 ## 2. Assets and trust boundaries
 
