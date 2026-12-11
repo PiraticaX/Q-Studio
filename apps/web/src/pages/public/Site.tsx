@@ -22,8 +22,11 @@ export function SiteChrome({ children }: { children: React.ReactNode }) {
     </header>
     <main className="site-main">{children}</main>
     <footer className="site-foot">
-      <div className="row"><img src="/brand/qiris-mark-32.png" width={20} height={20} alt="" />QIRIS Private Limited Powered by Aion-IA : A Quantum Research Company</div>
-      <div className="row"><Link className="link" to="/terms">Terms</Link><Link className="link" to="/privacy">Privacy</Link><Link to="/docs">Docs</Link><Link to="/pricing">Pricing</Link></div>
+      <div className="site-foot-main">
+        <div className="site-foot-brand"><div className="row"><img src="/brand/qiris-mark-32.png" width={24} height={24} alt="" /><strong>Q-Studio</strong></div><p>Quantum research infrastructure for precise, reproducible work.</p><small>QIRIS Private Limited <span>·</span> Powered by Aion-IA: A Quantum Research Company</small></div>
+        <div className="site-foot-links"><div><span>Explore</span><Link to="/features">Capabilities</Link><Link to="/docs">Documentation</Link><Link to="/pricing">Pricing</Link></div><div><span>Company</span><Link to="/contact">Contact</Link><a href="mailto:info@qiris.in">info@qiris.in</a><Link to="/privacy">Privacy</Link></div></div>
+      </div>
+      <div className="site-foot-bottom"><span>© {new Date().getFullYear()} QIRIS Private Limited. All rights reserved.</span><div className="row"><Link to="/terms">Terms</Link><Link to="/privacy">Privacy</Link><span className="site-status"><i /> Systems operational</span></div></div>
     </footer></div>;
 }
 

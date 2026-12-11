@@ -9,10 +9,17 @@ import { Button, ErrorNotice, Field, Notice } from "../../components/ui";
 function AuthLayout({ title, subtitle, children }: { title: string; subtitle?: React.ReactNode; children: React.ReactNode }) {
   return <div className="auth-wrap">
     <aside className="auth-side">
-      <img className="word" src="/brand/qiris-wordmark-dark-792.png" alt="QIRIS" />
+      <div className="auth-brand"><img className="word" src="/brand/qiris-wordmark-dark-792.png" alt="QIRIS" /></div>
+      <div className="auth-visual" aria-hidden="true">
+        <div className="auth-orbit auth-orbit-one"><span /></div>
+        <div className="auth-orbit auth-orbit-two"><span /></div>
+        <div className="auth-core"><span className="auth-core-dot" /><span className="auth-core-ring" /></div>
+        <div className="auth-signal auth-signal-one" /><div className="auth-signal auth-signal-two" /><div className="auth-signal auth-signal-three" />
+        <span className="auth-particle p1" /><span className="auth-particle p2" /><span className="auth-particle p3" /><span className="auth-particle p4" />
+      </div>
       <div><h2 style={{ fontSize: 28, lineHeight: 1.2, maxWidth: 440 }}>Q-Studio — the quantum computing workspace by QIRIS.</h2>
         <p style={{ color: "#B8B8B8", marginTop: 12, maxWidth: 440 }}>Code, circuits, simulation, visualisation and reproducible experiments in one place.</p></div>
-      <div style={{ color: "#858585", fontSize: 12 }}>QIRIS Private Limited Powered by Aion-IA : A Quantum Research Company</div>
+      <div className="auth-legal">QIRIS Private Limited <span>·</span> Powered by Aion-IA: A Quantum Research Company</div>
     </aside>
     <main className="auth-form"><div className="box stack lg">
       <Link to="/" className="row meta"><LuArrowLeft size={14} /> Back to site</Link>

@@ -37,6 +37,7 @@ locals {
     { name = "AWS_REGION", value = local.region },
     { name = "QSTUDIO_EMAIL_BACKEND", value = var.smtp_host == "" ? "console" : "smtp" },
     { name = "QSTUDIO_EMAIL_FROM", value = var.email_from },
+    { name = "QSTUDIO_CONTACT_EMAIL", value = "info@qiris.in" },
     { name = "SMTP_HOST", value = var.smtp_host },
     { name = "SMTP_PORT", value = "587" },
     { name = "QSTUDIO_LOG_LEVEL", value = "INFO" },

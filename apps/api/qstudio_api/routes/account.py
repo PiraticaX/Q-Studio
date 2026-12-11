@@ -220,9 +220,7 @@ def contact(ctx: Ctx):
         sender = _email(ctx.body.email)
     except ValueError:
         raise ApiError(422, "invalid_email", "Enter a valid email address")
-    to = os.environ.get("QSTUDIO_CONTACT_EMAIL", "")
-    if not to and ctx.settings.is_production:
-        raise ApiError(503, "contact_not_configured", "The contact form is not configured; email the QIRIS team directly.")
-    mail.send(ctx.settings, to or "contact@localhost", f"Q-Studio contact: {ctx.body.name}",
+    to = os.environ.get("QSTUDIO_CONTACT_EMAIL", "info@qiris.in")
+    mail.send(ctx.settings, to, f"Q-Studio contact: {ctx.body.name}",
               f"From {ctx.body.name} <{sender}> ({ctx.body.organisation or 'no organisation'}):\n\n{ctx.body.message}", kind="contact")
     return {"ok": True}
