@@ -24,6 +24,7 @@ from ..services.access import require_project
 from ..services.billing import check_job_quota
 from ..services.costs import compute_estimate, evaluate_budgets, jsonable, save_estimate
 from ..services.events import activity, audit
+from ..crypto_agility import SignedManifest, configured_manifest_keys, verify_manifest
 
 ACTIVE = ("draft", "validating", "queued", "provisioning", "compiling", "submitted", "running", "collecting")
 TERMINAL = ("succeeded", "failed", "cancelled", "timed_out", "unknown")
@@ -360,6 +361,32 @@ def job_result(ctx: Ctx):
     if payload is None:
         raise ApiError(404, "no_result", "This job has no result yet" if j["status"] in ACTIVE else "This job produced no result")
     return {"job_id": j["id"], "status": j["status"], "result": payload}
+
+
+@api("GET", "/api/v1/jobs/{job_id}/manifest")
+def job_manifest(ctx: Ctx):
+    """Return the tamper-evident execution manifest without exposing key material."""
+    with ctx.tx(readonly=True) as t:
+        j, _ = _load_job(t, ctx)
+        row = t.fetchone("""SELECT schema_version, crypto_policy_version, manifest, manifest_hash,
+                                 signature_algorithm, key_id, signature, verification_status, created_at
+                          FROM execution_manifests WHERE job_id = $1""", j["id"])
+    if not row:
+        raise ApiError(404, "no_manifest", "This job has no execution manifest yet")
+
+    stored = SignedManifest(
+        manifest=row["manifest"], manifest_hash=row["manifest_hash"],
+        signature_algorithm=row["signature_algorithm"], key_id=row["key_id"],
+        signature=row["signature"], verification=row["verification_status"],
+    )
+    try:
+        _, public_key, _ = configured_manifest_keys()
+        verified = verify_manifest(stored, public_key)
+    except Exception:  # malformed deployment key material must not break job reads
+        verified = False
+    out = dict(row)
+    out["verification_status"] = "verified" if verified else row["verification_status"]
+    return {"job_id": j["id"], "manifest": out}
 
 
 @api("GET", "/api/v1/jobs/{job_id}/logs")

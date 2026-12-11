@@ -139,6 +139,12 @@ Security-relevant events are written to `audit_logs` with actor, IP, user agent 
 * S3 blocks public access, allows TLS only, is versioned and KMS-encrypted. Task roles are limited to the `ws/*` prefix.
 * ECR scans on push and uses immutable tags. CI runs pip-audit, npm audit, gitleaks and Trivy.
 
+## 11.1 Cryptographic agility and PQC readiness
+
+The cryptographic inventory, migration plan, AWS TLS assessment, compatibility matrix and rotation/incident runbooks live in [`docs/security/`](docs/security/). Execution jobs now receive a canonical, tamper-evident manifest. A deployment may sign manifests with ML-DSA-65 and consumers can verify them through `GET /api/v1/jobs/{job_id}/manifest`. Without an explicitly provisioned signing key, manifests remain labelled `unsigned`; Q-Studio never silently treats them as verified.
+
+ML-KEM-768 support is available only for Q-Studio-controlled service protocols and is combined with a caller-supplied classical shared secret. It does not upgrade AWS-managed TLS endpoints. Q-Studio makes no PQC compliance claim until the AWS capability assessment, automated tests, threat model and independent security review are complete.
+
 ## 12. Verification summary
 
 | Control | How verified in this build |

@@ -62,6 +62,10 @@ class Settings:
     web_dist: Path = field(default_factory=lambda: Path(os.environ.get("QSTUDIO_WEB_DIST", REPO_ROOT / "apps" / "web" / "dist")))
     serve_web: bool = field(default_factory=lambda: _bool("QSTUDIO_SERVE_WEB", True))
     trust_proxy: bool = field(default_factory=lambda: _bool("QSTUDIO_TRUST_PROXY", False))
+    crypto_policy_version: str = field(default_factory=lambda: os.environ.get("QSTUDIO_CRYPTO_POLICY_VERSION", "2026-12"))
+    manifest_signing_key_id: str = field(default_factory=lambda: os.environ.get("QSTUDIO_MANIFEST_SIGNING_KEY_ID", ""))
+    manifest_signing_private_key_b64: str = field(default_factory=lambda: os.environ.get("QSTUDIO_MANIFEST_SIGNING_PRIVATE_KEY_B64", ""))
+    manifest_signing_public_key_b64: str = field(default_factory=lambda: os.environ.get("QSTUDIO_MANIFEST_SIGNING_PUBLIC_KEY_B64", ""))
 
     @property
     def is_production(self) -> bool:

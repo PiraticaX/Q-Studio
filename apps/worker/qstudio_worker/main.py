@@ -195,6 +195,7 @@ def summarise(payload: dict) -> dict:
 def finish(db: Database, settings: Settings, job: dict, status: str, payload: dict | None, error_code: str | None,
            error: str | None, runtime_ms: float | None, resources: dict, message: str | None = None) -> None:
     from qstudio_api.app_state import init, object_store
+    from qstudio_api.crypto_agility import configured_manifest_keys, sign_manifest
     init(settings)
     with db.tx() as t:
         cur = t.fetchone("SELECT status FROM execution_jobs WHERE id = $1 FOR UPDATE", job["id"])
@@ -217,6 +218,35 @@ def finish(db: Database, settings: Settings, job: dict, status: str, payload: di
                          VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (job_id) DO NOTHING""",
                       job["id"], job["project_id"], job["workspace_id"], Json(summarise(payload)),
                       Json(payload) if inline else None, key, h, len(raw))
+        private_key, _public_key, configured_key_id = configured_manifest_keys()
+        manifest = {
+            "schema_version": 1,
+            "job_id": str(job["id"]),
+            "project_id": str(job["project_id"]),
+            "workspace_id": str(job["workspace_id"]),
+            "status": status,
+            "provider_id": job.get("provider_id"),
+            "backend": job.get("backend"),
+            "framework": job.get("framework"),
+            "source_hash": job.get("source_hash"),
+            "circuit_hash": job.get("circuit_hash"),
+            "parameters": (job.get("spec") or {}).get("parameters"),
+            "seed": job.get("seed"),
+            "environment": (payload or {}).get("environment") or {},
+            "result_hash": h if payload is not None and (payload.get("ok") or payload.get("conversion")) else None,
+        }
+        signed = sign_manifest(manifest, private_key, configured_key_id or None)
+        t.execute("""INSERT INTO execution_manifests
+                     (job_id, project_id, workspace_id, crypto_policy_version, manifest, manifest_hash,
+                      signature_algorithm, key_id, signature, verification_status)
+                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+                     ON CONFLICT (job_id) DO UPDATE SET manifest = EXCLUDED.manifest,
+                       manifest_hash = EXCLUDED.manifest_hash, signature_algorithm = EXCLUDED.signature_algorithm,
+                       key_id = EXCLUDED.key_id, signature = EXCLUDED.signature,
+                       verification_status = EXCLUDED.verification_status""",
+                  job["id"], job["project_id"], job["workspace_id"], settings.crypto_policy_version,
+                  Json(manifest), signed.manifest_hash, signed.signature_algorithm, signed.key_id,
+                  signed.signature, signed.verification)
         if status == "succeeded" and payload is not None:
             t.execute("UPDATE execution_jobs SET result_state = 'collected' WHERE id = $1", job["id"])
         _event(t, job, status, status, error or message or (f"Finished in {runtime_ms:.0f} ms" if runtime_ms else "Finished"))

@@ -24,6 +24,7 @@ python-dateutil==2.9.0.post0
 six==1.17.0
 PyJWT==2.15.0
 cryptography==50.0.1
+pqcrypto==1.0.0
 requests==2.34.2
 urllib3==2.8.0
 idna==3.20
