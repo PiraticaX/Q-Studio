@@ -26,12 +26,6 @@ LOCK_THRESHOLD = 5
 LOCK_MINUTES = 15
 
 
-def _require_non_google_auth(ctx: Ctx) -> None:
-    """Reject legacy credentials when production is configured for Google-only auth."""
-    if ctx.settings.google_only_auth:
-        raise ApiError(403, "google_only_auth", "Use Continue with Google to sign in to Q-Studio")
-
-
 def _email(v: str) -> str:
     v = v.strip()
     if not EMAIL_RE.match(v) or len(v) > 320:
@@ -128,12 +122,21 @@ def start_session(ctx: Ctx, t: Tx, user_id: uuid.UUID) -> str:
     return csrf
 
 
+def _deliver(ctx: Ctx, *args, **kwargs) -> None:
+    """Convert provider failures into a safe, actionable API error."""
+    try:
+        mail.send(ctx.settings, *args, **kwargs)
+    except mail.EmailDeliveryError:
+        raise ApiError(503, "email_delivery_unavailable",
+                       "We could not send the email right now. Please try again in a few minutes.")
+
+
 def _send_verification(ctx: Ctx, t: Tx, user: dict) -> None:
     token = new_token()
     t.execute("UPDATE auth_tokens SET used_at = now() WHERE user_id = $1 AND kind = 'verify_email' AND used_at IS NULL", user["id"])
     t.execute("""INSERT INTO auth_tokens (user_id, kind, token_hash, expires_at)
                  VALUES ($1,'verify_email',$2, now() + interval '48 hours')""", user["id"], token_hash(token))
-    mail.send(ctx.settings, user["email"], "Verify your Q-Studio email address",
+    _deliver(ctx, user["email"], "Verify your Q-Studio email address",
               f"Hello {user['display_name']}, confirm your email address to activate your Q-Studio account. "
               "This link expires in 48 hours and can be used once.",
               "Verify email", f"{ctx.settings.public_url}/verify-email?token={token}", kind="verify_email")
@@ -148,7 +151,6 @@ def _workspaces(t: Tx, user_id: uuid.UUID) -> list[dict]:
 
 @api("POST", "/api/v1/auth/register", auth="none", body=RegisterBody, rate="auth")
 def register(ctx: Ctx):
-    _require_non_google_auth(ctx)
     b: RegisterBody = ctx.body
     if not b.accept_terms:
         raise ApiError(422, "terms_required", "You must accept the terms of service and privacy policy")
@@ -182,7 +184,6 @@ def register(ctx: Ctx):
 
 @api("POST", "/api/v1/auth/login", auth="none", body=LoginBody, rate="auth")
 def login(ctx: Ctx):
-    _require_non_google_auth(ctx)
     b: LoginBody = ctx.body
     generic = ApiError(401, "invalid_credentials", "Invalid email or password")
     failure: ApiError | None = None
@@ -204,6 +205,8 @@ def login(ctx: Ctx):
             failure = generic
         elif u["status"] in ("suspended", "deactivated", "deleted", "deletion_pending"):
             failure = ApiError(403, "account_inactive", f"This account is {u['status']}. Contact support.")
+        elif u["status"] == "unverified":
+            failure = ApiError(403, "email_unverified", "Verify your email address before signing in")
         elif u["mfa_enabled"] and not b.totp:
             failure = ApiError(401, "mfa_required", "Enter the 6-digit code from your authenticator app")
         elif u["mfa_enabled"] and not totp_verify(SecretBox(ctx.settings.secret_key).decrypt(
@@ -224,7 +227,6 @@ def login(ctx: Ctx):
 @api("POST", "/api/v1/auth/request-otp", auth="none", body=OtpRequestBody, rate="auth")
 def request_otp(ctx: Ctx):
     """Send a short-lived passwordless login OTP without revealing account existence."""
-    _require_non_google_auth(ctx)
     with ctx.db.tx() as t:
         u = t.fetchone("SELECT * FROM users WHERE lower(email) = lower($1) AND status NOT IN ('deleted','deactivated')",
                        ctx.body.email)
@@ -238,7 +240,7 @@ def request_otp(ctx: Ctx):
                 t.execute("""INSERT INTO auth_tokens (user_id, kind, token_hash, expires_at)
                              VALUES ($1,'email_otp',$2, now() + interval '10 minutes')""",
                           u["id"], token_hash(code))
-                mail.send(ctx.settings, u["email"], "Your Q-Studio sign-in code",
+                _deliver(ctx, u["email"], "Your Q-Studio sign-in code",
                           f"Your one-time Q-Studio sign-in code is {code}. It expires in 10 minutes and can be used once.",
                           kind="email_otp")
     return {"ok": True, "message": "If an account exists for that email, a sign-in code has been sent."}
@@ -333,7 +335,6 @@ def resend_verification(ctx: Ctx):
 
 @api("POST", "/api/v1/auth/forgot-password", auth="none", body=EmailBody, rate="auth")
 def forgot_password(ctx: Ctx):
-    _require_non_google_auth(ctx)
     with ctx.db.tx() as t:
         u = t.fetchone("SELECT * FROM users WHERE lower(email) = lower($1) AND status NOT IN ('deleted')", ctx.body.email)
         if u is not None:
@@ -343,7 +344,7 @@ def forgot_password(ctx: Ctx):
                 token = new_token()
                 t.execute("""INSERT INTO auth_tokens (user_id, kind, token_hash, expires_at)
                              VALUES ($1,'reset_password',$2, now() + interval '1 hour')""", u["id"], token_hash(token))
-                mail.send(ctx.settings, u["email"], "Reset your Q-Studio password",
+                _deliver(ctx, u["email"], "Reset your Q-Studio password",
                           "We received a request to reset your password. The link expires in one hour. "
                           "If you did not request this, you can ignore this email.",
                           "Reset password", f"{ctx.settings.public_url}/reset-password?token={token}", kind="reset_password")
@@ -354,7 +355,6 @@ def forgot_password(ctx: Ctx):
 
 @api("POST", "/api/v1/auth/reset-password", auth="none", body=ResetBody, rate="auth")
 def reset_password(ctx: Ctx):
-    _require_non_google_auth(ctx)
     with ctx.db.tx() as t:
         row = t.fetchone("""SELECT a.*, u.email FROM auth_tokens a JOIN users u ON u.id = a.user_id
                             WHERE a.token_hash = $1 AND a.kind = 'reset_password' FOR UPDATE""", token_hash(ctx.body.token))

@@ -44,8 +44,8 @@ class Settings:
     aws_region: str = field(default_factory=lambda: os.environ.get("AWS_REGION", "ap-south-1"))
     google_client_id: str = field(default_factory=lambda: os.environ.get("GOOGLE_CLIENT_ID", ""))
     google_client_secret: str = field(default_factory=lambda: os.environ.get("GOOGLE_CLIENT_SECRET", ""))
-    # When enabled, Google is the only supported authentication method. Keep the
-    # default off for local development and explicitly enable it in production.
+    # Deprecated compatibility flag. Google is an additional sign-in method;
+    # production email/password accounts are verified once at registration.
     google_only_auth: bool = field(default_factory=lambda: _bool("QSTUDIO_GOOGLE_ONLY_AUTH", False))
     stripe_secret_key: str = field(default_factory=lambda: os.environ.get("STRIPE_SECRET_KEY", ""))
     stripe_webhook_secret: str = field(default_factory=lambda: os.environ.get("STRIPE_WEBHOOK_SECRET", ""))

@@ -24,6 +24,8 @@ def otp_from_outbox(stack, email):
 
 def test_unverified_user_is_restricted(stack):
     c = Client(stack["base"]).register(stack, verify=False)
+    login = c.req("POST", "/auth/login", json={"email": c.email, "password": "Correct-Horse-Battery-9"})
+    assert login.status_code == 403 and login.json()["error"]["code"] == "email_unverified"
     r = c.req("GET", "/projects")
     assert r.status_code == 403 and r.json()["error"]["code"] == "email_unverified"
     assert c.req("POST", "/auth/resend-verification").status_code == 200

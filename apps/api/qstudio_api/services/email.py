@@ -22,6 +22,10 @@ from ..config import Settings
 log = logging.getLogger("qstudio.email")
 
 
+class EmailDeliveryError(RuntimeError):
+    """Raised when the configured transactional email provider rejects a message."""
+
+
 def _html(title: str, body: str, action_label: str | None, action_url: str | None, public_url: str) -> str:
     button = (f'<p style="margin:24px 0"><a href="{escape(action_url)}" style="background:#FF6B35;color:#101010;'
               f'padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:600">{escape(action_label)}</a></p>'
@@ -46,11 +50,16 @@ def send(settings: Settings, to: str, subject: str, body: str, action_label: str
         msg["Subject"] = subject
         msg.set_content(text)
         msg.add_alternative(html, subtype="html")
-        with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=20) as s:
-            s.starttls(context=ssl.create_default_context())
-            if settings.smtp_user:
-                s.login(settings.smtp_user, settings.smtp_password)
-            s.send_message(msg)
+        try:
+            with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=20) as s:
+                s.starttls(context=ssl.create_default_context())
+                if settings.smtp_user:
+                    s.login(settings.smtp_user, settings.smtp_password)
+                s.send_message(msg)
+        except (OSError, smtplib.SMTPException) as exc:
+            # Never leak provider credentials or raw SMTP responses to clients.
+            log.exception("email delivery failed kind=%s host=%s", kind, settings.smtp_host)
+            raise EmailDeliveryError("Transactional email delivery failed") from exc
         log.info("email sent kind=%s to=%s", kind, to)
         return
     settings.outbox_dir.mkdir(parents=True, exist_ok=True)
