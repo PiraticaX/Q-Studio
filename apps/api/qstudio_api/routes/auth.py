@@ -248,7 +248,6 @@ def request_otp(ctx: Ctx):
 
 @api("POST", "/api/v1/auth/verify-otp", auth="none", body=OtpVerifyBody, rate="auth")
 def verify_otp(ctx: Ctx):
-    _require_non_google_auth(ctx)
     with ctx.db.tx() as t:
         row = t.fetchone("""SELECT a.*, u.* FROM auth_tokens a JOIN users u ON u.id = a.user_id
                           WHERE lower(u.email) = lower($1) AND a.kind = 'email_otp' AND a.token_hash = $2
