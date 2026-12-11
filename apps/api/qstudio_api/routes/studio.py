@@ -332,6 +332,8 @@ def dashboard(ctx: Ctx):
 
 
 # --------------------------------------------------------------------- health
+REQUIRED_SCHEMA_VERSION = 10
+
 @api("GET", "/healthz", auth="none")
 def healthz(ctx: Ctx):
     return {"status": "ok"}
@@ -346,9 +348,11 @@ def readyz(ctx: Ctx):
     except Exception:  # Connection errors may contain private configuration.
         return Response(json.dumps({"status": "unavailable", "code": "database_check_failed"}), status_code=503,
                         media_type="application/json")
-    if ver != 9:
+    # A deployed database may be ahead after a compatible migration. Only an
+    # older (or uninitialised) schema should block readiness.
+    if ver is None or ver < REQUIRED_SCHEMA_VERSION:
         return Response(json.dumps({"status": "unavailable", "code": "schema_version_mismatch",
-                                    "schema_version": ver, "required_schema_version": 9}), status_code=503,
+                                    "schema_version": ver, "required_schema_version": REQUIRED_SCHEMA_VERSION}), status_code=503,
                         media_type="application/json")
     return {"status": "ready", "database_ms": round(ms, 2), "schema_version": ver}
 
