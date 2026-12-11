@@ -5,3 +5,6 @@ hosted_zone_name = "example.com"                       # existing Route 53 publi
 email_from       = "Q-Studio <no-reply@example.com>"   # SES-verified sender
 smtp_host        = ""                                  # e.g. email-smtp.ap-south-1.amazonaws.com once SES is set up
 alarm_email      = "ops@example.com"
+provider_assume_role_arns = [
+  "arn:aws:iam::637423207473:role/QStudioBraketExecution"
+]

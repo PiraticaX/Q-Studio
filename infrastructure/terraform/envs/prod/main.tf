@@ -94,7 +94,10 @@ variable "smtp_host" {
 }
 variable "provider_assume_role_arns" {
   type    = list(string)
-  default = []
+  # The production worker may assume the customer-owned Braket role after
+  # validating its ExternalId. Override this per account when deploying a
+  # different AWS account or role name.
+  default = ["arn:aws:iam::637423207473:role/QStudioBraketExecution"]
 }
 variable "alarm_email" {
   type    = string
