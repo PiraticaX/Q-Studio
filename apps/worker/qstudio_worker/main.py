@@ -195,8 +195,12 @@ def summarise(payload: dict) -> dict:
 def finish(db: Database, settings: Settings, job: dict, status: str, payload: dict | None, error_code: str | None,
            error: str | None, runtime_ms: float | None, resources: dict, message: str | None = None) -> None:
     from qstudio_api.app_state import init, object_store
-    from qstudio_api.crypto_agility import configured_manifest_keys, sign_manifest
     init(settings)
+    result_hash = None
+    # Persist the execution outcome and result first.  Manifest, usage, and
+    # notification records are important observability data, but must never
+    # turn a successfully executed algorithm into ``worker_internal_error``
+    # when an optional/late migration or a secondary table is unavailable.
     with db.tx() as t:
         cur = t.fetchone("SELECT status FROM execution_jobs WHERE id = $1 FOR UPDATE", job["id"])
         if cur["status"] in TERMINAL_STATES:
@@ -209,6 +213,7 @@ def finish(db: Database, settings: Settings, job: dict, status: str, payload: di
             raw = json.dumps(payload, default=str).encode()
             import hashlib
             h = "sha256:" + hashlib.sha256(raw).hexdigest()
+            result_hash = h
             inline = len(raw) <= settings.inline_result_bytes
             key = None
             if not inline:
@@ -218,6 +223,15 @@ def finish(db: Database, settings: Settings, job: dict, status: str, payload: di
                          VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (job_id) DO NOTHING""",
                       job["id"], job["project_id"], job["workspace_id"], Json(summarise(payload)),
                       Json(payload) if inline else None, key, h, len(raw))
+        if status == "succeeded" and payload is not None:
+            t.execute("UPDATE execution_jobs SET result_state = 'collected' WHERE id = $1", job["id"])
+        _event(t, job, status, status, error or message or (f"Finished in {runtime_ms:.0f} ms" if runtime_ms else "Finished"))
+
+    # Secondary records are deliberately isolated from the core result
+    # transaction.  A missing PQC provider/table/permission must be visible in
+    # worker logs, but cannot roll back the user's result.
+    try:
+        from qstudio_api.crypto_agility import configured_manifest_keys, sign_manifest
         private_key, _public_key, configured_key_id = configured_manifest_keys()
         manifest = {
             "schema_version": 1,
@@ -233,36 +247,41 @@ def finish(db: Database, settings: Settings, job: dict, status: str, payload: di
             "parameters": (job.get("spec") or {}).get("parameters"),
             "seed": job.get("seed"),
             "environment": (payload or {}).get("environment") or {},
-            "result_hash": h if payload is not None and (payload.get("ok") or payload.get("conversion")) else None,
+            "result_hash": result_hash,
         }
         signed = sign_manifest(manifest, private_key, configured_key_id or None)
-        t.execute("""INSERT INTO execution_manifests
-                     (job_id, project_id, workspace_id, crypto_policy_version, manifest, manifest_hash,
-                      signature_algorithm, key_id, signature, verification_status)
-                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-                     ON CONFLICT (job_id) DO UPDATE SET manifest = EXCLUDED.manifest,
-                       manifest_hash = EXCLUDED.manifest_hash, signature_algorithm = EXCLUDED.signature_algorithm,
-                       key_id = EXCLUDED.key_id, signature = EXCLUDED.signature,
-                       verification_status = EXCLUDED.verification_status""",
-                  job["id"], job["project_id"], job["workspace_id"], settings.crypto_policy_version,
-                  Json(manifest), signed.manifest_hash, signed.signature_algorithm, signed.key_id,
-                  signed.signature, signed.verification)
-        if status == "succeeded" and payload is not None:
-            t.execute("UPDATE execution_jobs SET result_state = 'collected' WHERE id = $1", job["id"])
-        _event(t, job, status, status, error or message or (f"Finished in {runtime_ms:.0f} ms" if runtime_ms else "Finished"))
-        if runtime_ms:
-            t.execute("""INSERT INTO usage_records (organisation_id, workspace_id, user_id, meter, quantity, job_id)
-                         VALUES ($1,$2,$3,'simulation_seconds',$4,$5)""", job["organisation_id"], job["workspace_id"],
-                      job["submitted_by"], runtime_ms / 1000.0, job["id"])
-        title = {"succeeded": "Job completed", "failed": "Job failed", "cancelled": "Job cancelled",
-                 "timed_out": "Job timed out", "unknown": "Job outcome unknown"}[status]
-        t.execute("""INSERT INTO notifications (user_id, workspace_id, kind, title, body, link, dedupe_key)
-                     VALUES ($1,$2,'job',$3,$4,$5,$6) ON CONFLICT DO NOTHING""", job["submitted_by"], job["workspace_id"],
-                  title, (error or f"{job['kind']} on {job['backend']}")[:300],
-                  f"/app/projects/{job['project_id']}/jobs/{job['id']}", f"job-{job['id']}-{status}")
-        t.execute("""INSERT INTO audit_logs (actor_user_id, workspace_id, action, target_type, target_id, outcome, details)
-                     VALUES ($1,$2,'job.finished','job',$3,$4,$5)""", job["submitted_by"], job["workspace_id"], str(job["id"]),
-                  "success" if status == "succeeded" else "failure", Json({"status": status, "worker": WORKER_ID}))
+        with db.tx() as t:
+            t.execute("""INSERT INTO execution_manifests
+                         (job_id, project_id, workspace_id, crypto_policy_version, manifest, manifest_hash,
+                          signature_algorithm, key_id, signature, verification_status)
+                         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+                         ON CONFLICT (job_id) DO UPDATE SET manifest = EXCLUDED.manifest,
+                           manifest_hash = EXCLUDED.manifest_hash, signature_algorithm = EXCLUDED.signature_algorithm,
+                           key_id = EXCLUDED.key_id, signature = EXCLUDED.signature,
+                           verification_status = EXCLUDED.verification_status""",
+                      job["id"], job["project_id"], job["workspace_id"], settings.crypto_policy_version,
+                      Json(manifest), signed.manifest_hash, signed.signature_algorithm, signed.key_id,
+                      signed.signature, signed.verification)
+    except Exception:  # noqa: BLE001 - result durability takes precedence
+        log.exception("job %s: could not persist execution manifest", job["id"])
+
+    try:
+        with db.tx() as t:
+            if runtime_ms:
+                t.execute("""INSERT INTO usage_records (organisation_id, workspace_id, user_id, meter, quantity, job_id)
+                             VALUES ($1,$2,$3,'simulation_seconds',$4,$5)""", job["organisation_id"], job["workspace_id"],
+                          job["submitted_by"], runtime_ms / 1000.0, job["id"])
+            title = {"succeeded": "Job completed", "failed": "Job failed", "cancelled": "Job cancelled",
+                     "timed_out": "Job timed out", "unknown": "Job outcome unknown"}[status]
+            t.execute("""INSERT INTO notifications (user_id, workspace_id, kind, title, body, link, dedupe_key)
+                         VALUES ($1,$2,'job',$3,$4,$5,$6) ON CONFLICT DO NOTHING""", job["submitted_by"], job["workspace_id"],
+                      title, (error or f"{job['kind']} on {job['backend']}")[:300],
+                      f"/app/projects/{job['project_id']}/jobs/{job['id']}", f"job-{job['id']}-{status}")
+            t.execute("""INSERT INTO audit_logs (actor_user_id, workspace_id, action, target_type, target_id, outcome, details)
+                         VALUES ($1,$2,'job.finished','job',$3,$4,$5)""", job["submitted_by"], job["workspace_id"], str(job["id"]),
+                      "success" if status == "succeeded" else "failure", Json({"status": status, "worker": WORKER_ID}))
+    except Exception:  # noqa: BLE001 - secondary accounting must not fail a job
+        log.exception("job %s: could not persist usage/notification/audit records", job["id"])
 
 
 def process_local(db: Database, settings: Settings, job: dict, limits: SandboxLimits) -> None:
