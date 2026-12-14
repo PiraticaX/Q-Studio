@@ -54,7 +54,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'PostgreSQL extraction failed' }
           & $py apps/desktop/stage.py $root (Join-Path $pgroot 'pgsql')
           if ($LASTEXITCODE) { throw 'Windows runtime staging failed' }
-      - name: Build and test Windows installer
+      - name: Compile Windows installer
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -63,6 +63,11 @@ jobs:
           $env:MAKENSIS = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
           node apps/desktop/windows-package.cjs
           if ($LASTEXITCODE) { throw 'Windows installer build failed' }
+      - name: Install, launch, and uninstall Q-Studio on Windows x64
+        if: runner.os == 'Windows'
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
           $installers = @(Get-ChildItem apps/desktop/dist-win/*-setup.exe)
           if ($installers.Count -ne 1) { throw 'Expected one Windows installer' }
           $py = uv python find 3.13.12 --managed-python

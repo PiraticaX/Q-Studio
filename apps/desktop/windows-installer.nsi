@@ -2,7 +2,10 @@ Unicode true
 Name "Q-Studio"
 OutFile "${INSTALLER}"
 RequestExecutionLevel user
-SetCompressor /SOLID lzma
+!ifndef INSTALLER_COMPRESSOR
+  !define INSTALLER_COMPRESSOR lzma
+!endif
+SetCompressor /SOLID ${INSTALLER_COMPRESSOR}
 ShowInstDetails show
 VIProductVersion "${VERSION}.0"
 VIAddVersionKey "ProductName" "Q-Studio"

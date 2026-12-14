@@ -37,9 +37,11 @@ async function main() {
   const separator = process.platform === 'win32' ? '\\' : '/';
   const define = process.platform === 'win32' ? '/D' : '-D';
   const installer = resolve(output, `Q-Studio-${version}-windows-x64-setup.exe`);
+  const compressor = process.env.QSTUDIO_NSIS_COMPRESSOR || 'lzma';
+  if (!['lzma', 'zlib'].includes(compressor)) throw new Error('Unsupported installer compressor');
   execFileSync(process.env.MAKENSIS || 'makensis', [
     `${define}VERSION=${version}`, `${define}APP_FILES=${appDir}${separator}*`,
-    `${define}INSTALLER=${installer}`, resolve(__dirname, 'windows-installer.nsi'),
+    `${define}INSTALLER=${installer}`, `${define}INSTALLER_COMPRESSOR=${compressor}`, resolve(__dirname, 'windows-installer.nsi'),
   ], { stdio: 'inherit' });
 }
 
