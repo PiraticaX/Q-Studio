@@ -23,7 +23,8 @@ from __future__ import annotations
 
 import json
 import os
-import resource
+if os.name != "nt":
+    import resource
 import selectors
 import shutil
 import signal
@@ -110,6 +111,9 @@ def _preexec(limits: SandboxLimits, drop: bool):
 
 def run_sandboxed(spec: dict, limits: SandboxLimits, on_line: Callable[[str, str], None],
                   should_cancel: Callable[[], bool]) -> SandboxResult:
+    if os.name == "nt":
+        from .windows_runner import run_validated
+        return run_validated(spec, limits, on_line, should_cancel, _PYTHONPATH)
     workdir = Path(tempfile.mkdtemp(prefix="qstudio-job-"))
     drop = os.geteuid() == 0
     if drop:

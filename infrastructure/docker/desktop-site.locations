@@ -1,0 +1,8 @@
+location = / { add_header Cache-Control "no-cache"; try_files /desktop-site/index.html =404; }
+location = /desktop-site.css { add_header Cache-Control "no-cache"; try_files /desktop-site/desktop-site.css =404; }
+location = /desktop-brand.png { try_files /desktop-site/desktop-brand.png =404; }
+location = /desktop-releases.json { add_header Cache-Control "no-cache"; try_files /desktop-site/desktop-releases.json =404; }
+location ~ ^/(download|docs|docs/desktop|releases|support|privacy/desktop)/?$ {
+  add_header Cache-Control "no-cache";
+  try_files /desktop-site/$1/index.html =404;
+}

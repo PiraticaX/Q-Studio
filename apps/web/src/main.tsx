@@ -9,6 +9,7 @@ import { ToastProvider } from "./components/ui";
 import { Landing, Pricing, Docs, Contact, Features, Terms, Privacy } from "./pages/public/Site";
 import { Login, Register, VerifyEmail, Forgot, Reset, AcceptInvite } from "./pages/public/Auth";
 import { AppShell } from "./pages/app/Shell";
+import { desktop } from "./lib/desktop";
 
 function Loading() {
   return <div className="loading-screen" role="status"><img src="/brand/qiris-mark-128.png" alt="QIRIS" /><div className="progress" style={{ width: 140 }} /><span>Loading Q-Studio…</span></div>;
@@ -23,6 +24,7 @@ function Routes() {
   const { loc, navigate } = useRouter(); const s = useSession();
   if (s.loading) return <Loading />;
   if (loc.path.startsWith("/app")) {
+    if (desktop && !s.user) return <div className="loading-screen"><h1>Local workspace unavailable</h1><p>Restart Q-Studio to reconnect to the local engine.</p></div>;
     if (!s.user) { navigate(`/login?next=${encodeURIComponent(loc.path + window.location.search)}`, { replace: true }); return <Loading />; }
     if (s.user.status === "unverified") { navigate("/verify-email", { replace: true }); return <Loading />; }
     return <AppShell />;

@@ -118,6 +118,9 @@ def _resolve_circuit(t: Tx, ctx: Ctx, p: dict, b: JobBody) -> tuple[dict | None,
 def submit_job(ctx: Ctx):
     b: JobBody = ctx.body
     hardware = b.provider_id != "qstudio_local"
+    if ctx.settings.env == "desktop" and (hardware or b.kind == "native"):
+        raise ApiError(422, "desktop_simulation_only",
+                       "Desktop runs validated circuits on the bundled simulators. Native Python and hardware jobs are unavailable.")
     if b.backend not in ("statevector", "density_matrix") and not hardware:
         raise ApiError(422, "invalid_backend", "Local backends: statevector, density_matrix")
     try:

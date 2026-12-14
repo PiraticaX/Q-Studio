@@ -1,0 +1,26 @@
+{
+  "name": "q-studio-desktop",
+  "version": "1.1.0",
+  "description": "Q-Studio offline quantum research workspace",
+  "author": "QIRIS Private Limited",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "test": "node --test *.test.cjs",
+    "start": "electron .",
+    "package": "electron-builder --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.0.12"
+  },
+  "build": {
+    "appId": "in.qiris.qstudio",
+    "productName": "Q-Studio",
+    "files": ["main.cjs", "preload.cjs", "usage.cjs", "usage-config.json", "package.json"],
+    "extraResources": [{"from": "runtime", "to": "runtime"}],
+    "mac": {"target": [{"target": "dmg", "arch": ["arm64"]}], "category": "public.app-category.developer-tools", "icon": "../../brand/qiris-mark-512.png"},
+    "win": {"target": [{"target": "nsis", "arch": ["x64"]}], "icon": "../../brand/qiris-mark-512.png"},
+    "nsis": {"perMachine": false, "deleteAppDataOnUninstall": false}
+  }
+}

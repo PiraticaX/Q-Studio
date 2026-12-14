@@ -143,6 +143,15 @@ def create_app(settings: Settings | None = None) -> Starlette:
 
         async def spa(request):
             path = request.path_params.get("path", "")
+            if os.environ.get("QSTUDIO_DESKTOP_SITE") == "1" and settings.env != "desktop":
+                pages = {"", "download", "docs", "docs/desktop", "releases", "support", "privacy/desktop"}
+                assets = {"desktop-brand.png", "desktop-site.css", "desktop-releases.json"}
+                clean = path.rstrip("/")
+                if clean in pages or clean in assets:
+                    relative = clean + "/index.html" if clean in pages and clean else clean or "index.html"
+                    static = dist / "desktop-site" / relative
+                    if static.is_file():
+                        return FileResponse(static, headers={"Cache-Control": "no-cache"})
             candidate = (dist / path).resolve()
             if path and candidate.is_relative_to(dist.resolve()) and candidate.is_file():
                 return FileResponse(candidate)

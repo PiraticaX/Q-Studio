@@ -11,6 +11,7 @@ import { CircuitDoc, GateInfo, PALETTE, compact, evalParam, freeSymbols, fromQsi
 import { CodeEditor } from "../../components/CodeEditor";
 import { Histogram, BlochSphere } from "../../viz/quantum";
 import { HardwareRunModal } from "../../components/HardwareRun";
+import { desktop } from "../../lib/desktop";
 import { KnowledgeButton } from "../../components/KnowledgePanel";
 
 const CONTROLS: Record<string, number> = { cx: 1, cy: 1, cz: 1, ch: 1, crx: 1, cry: 1, crz: 1, cp: 1, ccx: 2, cswap: 1 };
@@ -195,7 +196,7 @@ export function CircuitDesigner({ circuitId }: { circuitId: string }) {
               <Field label="Seed"><input className="input mono" placeholder="random" value={runCfg.seed} onChange={(e) => setRunCfg({ ...runCfg, seed: e.target.value.replace(/\D/g, "") })} /></Field></div>
             <Seg value={runCfg.backend} onChange={(v) => setRunCfg({ ...runCfg, backend: v })} options={[{ id: "statevector", label: "Statevector" }, { id: "density_matrix", label: "Density matrix" }]} />
             <Button variant="primary" icon={<LuPlay size={14} />} onClick={run} disabled={!!job && !TERMINAL.includes(job.status) || !!unbound.length}>Simulate</Button>
-            <Button onClick={() => setHwOpen(true)} disabled={!!unbound.length || !validation?.valid}>Run on hardware…</Button>
+            {!desktop && <Button onClick={() => setHwOpen(true)} disabled={!!unbound.length || !validation?.valid}>Run on hardware…</Button>}
             {unbound.length > 0 && <Notice tone="warn">Bind parameters {unbound.join(", ")} first.</Notice>}
             {job && <div className="row"><StatusBadge status={job.status} />{job.runtime_ms != null && <span className="meta">{Number(job.runtime_ms).toFixed(1)} ms</span>}
               <Link className="link meta" to={`/app/projects/${data.circuit.project_id}/jobs/${job.id}`}>Full results</Link></div>}

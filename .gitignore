@@ -2,9 +2,14 @@
 var/
 node_modules/
 apps/web/dist/
+apps/desktop/dist/
+apps/desktop/runtime/
 __pycache__/
 *.pyc
 .pytest_cache/
 *.tfstate*
 .terraform/
 test-results/
+
+apps/desktop/dist-win/
+apps/desktop/runtime-win/

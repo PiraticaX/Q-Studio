@@ -1,5 +1,6 @@
 // Project workspace: IDE (explorer, tabbed editor, run configuration, console, live circuit preview)
 // plus project tabs for circuits, runs, experiments, plots, datasets, activity and settings.
+import { desktop } from "../../lib/desktop";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LuFile, LuFilePlus, LuFolder, LuPlay, LuSave, LuSquare, LuTrash2, LuPencil, LuX, LuTerminal, LuTriangleAlert, LuWaypoints, LuDownload, LuCpu, LuUpload } from "react-icons/lu";
 import { del, download, get, post, put, ago, bytes, fmtDate } from "../../lib/api";
@@ -166,7 +167,7 @@ function IDE({ project }: { project: any }) {
           setOpen((o) => o.filter((x) => x.path !== f.path)); if (active === f.path) setActive(open.find((x) => x.path !== f.path)?.path || null); }}><LuX size={11} /></button></div>)}</div>
       <div className="row wrap" style={{ padding: "6px 10px", borderBottom: "1px solid var(--border)", background: "var(--panel)", gap: 8 }}>
         <Button size="sm" variant="primary" icon={<LuPlay size={13} />} disabled={!cur || !canRun || (job && !TERMINAL.includes(job.status))} onClick={() => run(false)} title="Static extraction → Q-Studio simulator (Ctrl+Enter)">Run</Button>
-        <Button size="sm" icon={<LuTerminal size={13} />} disabled={!cur || !canRun || lang !== "python" || (job && !TERMINAL.includes(job.status))} onClick={() => run(true)} title="Execute the Python file in the sandbox (requires the SDK in the worker image)">Run natively</Button>
+        {!desktop && <Button size="sm" icon={<LuTerminal size={13} />} disabled={!cur || !canRun || lang !== "python" || (job && !TERMINAL.includes(job.status))} onClick={() => run(true)} title="Execute the Python file in the sandbox (requires the SDK in the worker image)">Run natively</Button>}
         {job && !TERMINAL.includes(job.status) && <Button size="sm" variant="danger" icon={<LuSquare size={12} />} onClick={() => post(`/jobs/${job.id}/cancel`).catch((e) => toast("err", e.message))}>Cancel</Button>}
         <select className="select" style={{ width: 150, height: 28 }} aria-label="Simulator backend" value={cfg.backend} onChange={(e) => setCfg({ ...cfg, backend: e.target.value })} disabled={!!NOISE[cfg.noise]}>
           <option value="statevector">Statevector</option><option value="density_matrix">Density matrix</option></select>
