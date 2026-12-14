@@ -69,10 +69,8 @@ def main():
     pg = Path(sys.argv[2]).resolve()
     base.mkdir(parents=True, exist_ok=True, mode=0o700)
     inputs = json.loads(sys.stdin.readline())
-    if sys.platform == "win32":
-        native_suffix = ".exe"
-    else:
-        native_suffix = ""
+    windows = sys.platform == "win32"
+    native_suffix = ".exe" if windows else ""
     data = base / "postgres"
     log_path = base / "postgres.log"
     secret = base / "runtime.json"
@@ -83,16 +81,20 @@ def main():
                        ("admin", "owner", "app", "worker", "crypto")}, stream)
     creds = json.loads(secret.read_text(encoding="utf-8"))
 
+    def pg_path(path):
+        # PG16 Windows utilities do not consistently accept Unicode in absolute arguments.
+        return path.relative_to(base) if windows else path
+
     def pg_cmd(name, *args):
         subprocess.run([str(pg / (name + native_suffix)), *map(str, args)], check=True,
-                       stdout=sys.stderr, timeout=100, env={**os.environ, "LC_ALL": "C"})
+                       stdout=sys.stderr, timeout=100, cwd=base, env={**os.environ, "LC_ALL": "C"})
 
     if not (data / "PG_VERSION").exists():
         with tempfile.TemporaryDirectory(dir=base) as tmp:
             pwfile = Path(tmp) / "password"
             pwfile.write_text(creds["admin"] + "\n", encoding="ascii")
             pwfile.chmod(0o600)
-            pg_cmd("initdb", "-D", data, "-U", "qstudio_admin", "--pwfile", pwfile,
+            pg_cmd("initdb", "-D", pg_path(data), "-U", "qstudio_admin", "--pwfile", pg_path(pwfile),
                    "--auth=scram-sha-256", "--encoding=UTF8", "--locale=C")
 
     with socket.socket() as probe:
@@ -102,7 +104,7 @@ def main():
     if sys.platform != "win32":
         options += " -c \"unix_socket_directories=\""
     try:
-        pg_cmd("pg_ctl", "-D", data, "-l", log_path, "-o", options, "-w", "start")
+        pg_cmd("pg_ctl", "-D", pg_path(data), "-l", pg_path(log_path), "-o", options, "-w", "start")
     except subprocess.CalledProcessError:
         if log_path.exists():
             print(log_path.read_text(errors="replace").splitlines()[-6:], file=sys.stderr)
@@ -167,7 +169,7 @@ def main():
             except subprocess.TimeoutExpired:
                 worker.kill()
                 worker.wait()
-        pg_cmd("pg_ctl", "-D", data, "-m", "fast", "-w", "stop")
+        pg_cmd("pg_ctl", "-D", pg_path(data), "-m", "fast", "-w", "stop")
 
 
 if __name__ == "__main__":
