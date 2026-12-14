@@ -35,7 +35,7 @@ FunctionEnd
 Section "Q-Studio"
   SetOutPath "$INSTDIR"
   ClearErrors
-  File /r "${APP_DIR}/*"
+  File /r "${APP_FILES}"
   IfErrors install_failed
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   IfErrors install_failed

@@ -1,7 +1,7 @@
 const { build, Platform, Arch } = require('electron-builder');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
 const { resolve } = require('node:path');
-const { rm } = require('node:fs/promises');
+const { access, rm } = require('node:fs/promises');
 const { version, build: config } = require('./package.json');
 
 async function main() {
@@ -23,7 +23,7 @@ async function main() {
   if (process.platform === 'win32') {
     // Windows can briefly lock newly extracted native DLLs during inspection.
     // Robocopy retries those individual files without restarting the full build.
-    const result = require('node:child_process').spawnSync('robocopy', [
+    const result = spawnSync('robocopy', [
       runtime, resolve(appDir, 'resources', 'runtime'), '/E', '/R:12', '/W:2',
       '/NFL', '/NDL', '/NJH', '/NJS', '/NP',
     ], { stdio: 'inherit' });
@@ -32,10 +32,13 @@ async function main() {
       throw new Error(`Windows runtime copy failed (robocopy exit code ${result.status})`);
     }
   }
+  await access(resolve(appDir, 'Q-Studio.exe'));
+  await access(resolve(appDir, 'resources', 'runtime', 'python', 'python.exe'));
+  const separator = process.platform === 'win32' ? '\\' : '/';
   const define = process.platform === 'win32' ? '/D' : '-D';
   const installer = resolve(output, `Q-Studio-${version}-windows-x64-setup.exe`);
   execFileSync(process.env.MAKENSIS || 'makensis', [
-    `${define}VERSION=${version}`, `${define}APP_DIR=${appDir}`,
+    `${define}VERSION=${version}`, `${define}APP_FILES=${appDir}${separator}*`,
     `${define}INSTALLER=${installer}`, resolve(__dirname, 'windows-installer.nsi'),
   ], { stdio: 'inherit' });
 }
