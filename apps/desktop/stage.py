@@ -73,7 +73,7 @@ def main():
     shutil.copy2(REPO / "LICENSE", RUNTIME / "repo" / "LICENSE")
     shutil.copy2(REPO / "docs" / "DESKTOP.md", RUNTIME / "repo" / "DESKTOP.md")
     exe = RUNTIME / "python" / ("python.exe" if os.name == "nt" else "bin/python3")
-    subprocess.run(["uv", "pip", "install", "--break-system-packages", "--python", exe, "-r",
+    subprocess.run(["uv", "pip", "install", "--link-mode", "copy", "--break-system-packages", "--python", exe, "-r",
                     REPO / "apps/api/requirements.txt"], check=True)
 
 
