@@ -61,6 +61,7 @@ jobs:
           choco install nsis --version=3.13.0 --yes --no-progress
           if ($LASTEXITCODE) { throw 'NSIS setup failed' }
           $env:MAKENSIS = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+          $env:QSTUDIO_NSIS_COMPRESSOR = 'zlib'
           node apps/desktop/windows-package.cjs
           if ($LASTEXITCODE) { throw 'Windows installer build failed' }
       - name: Install, launch, and uninstall Q-Studio on Windows x64
