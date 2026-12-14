@@ -1,8 +1,10 @@
 """Exercise the local runtime on a fresh profile with no external requests."""
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
 import secrets
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -13,12 +15,29 @@ import urllib.request
 REPO = Path(os.environ.get("QSTUDIO_SMOKE_REPO", Path(__file__).resolve().parents[2])).resolve()
 
 
+@contextmanager
+def smoke_profile():
+    if os.name == "nt":
+        # Inherit the user-only Windows Temp ACL, just as Electron inherits the
+        # Windows AppData ACL. Python 3.13's 0700 ACL can deny a restricted token.
+        parent = Path(tempfile.gettempdir())
+        path = parent / f"Q-Studio smoke ü {secrets.token_hex(12)}"
+        path.mkdir()
+        try:
+            yield path
+        finally:
+            shutil.rmtree(path)
+    else:
+        with tempfile.TemporaryDirectory(prefix="Q-Studio smoke ü ") as path:
+            yield path
+
+
 def exercise(python, pg):
     env = {k: v for k, v in os.environ.items() if k in
            {"PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR"}}
     env["PYTHONPATH"] = os.pathsep.join(str(REPO / p) for p in ("apps/api", "apps/worker", "packages/quantum-core"))
     env["PYTHONDONTWRITEBYTECODE"] = "1"
-    with tempfile.TemporaryDirectory(prefix="Q-Studio smoke ü ") as profile:
+    with smoke_profile() as profile:
         job = None
         for restart in range(2):
             secret = secrets.token_hex(32)

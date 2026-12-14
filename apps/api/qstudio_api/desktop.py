@@ -67,7 +67,9 @@ class DesktopBoundary:
 def main():
     base = Path(sys.argv[1]).resolve()
     pg = Path(sys.argv[2]).resolve()
-    base.mkdir(parents=True, exist_ok=True, mode=0o700)
+    # PostgreSQL drops Windows administrator permissions. Inherit the private
+    # user profile ACL so its restricted process can still access the directory.
+    base.mkdir(parents=True, exist_ok=True, mode=0o777 if windows else 0o700)
     inputs = json.loads(sys.stdin.readline())
     windows = sys.platform == "win32"
     native_suffix = ".exe" if windows else ""
