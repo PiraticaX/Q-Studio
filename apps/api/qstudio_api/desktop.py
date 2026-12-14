@@ -85,17 +85,25 @@ def main():
         # PG16 Windows utilities do not consistently accept Unicode in absolute arguments.
         return path.relative_to(base) if windows else path
 
-    def pg_cmd(name, *args):
+    def pg_cmd(name, *args, input_data=None):
         subprocess.run([str(pg / (name + native_suffix)), *map(str, args)], check=True,
-                       stdout=sys.stderr, timeout=100, cwd=base, env={**os.environ, "LC_ALL": "C"})
+                       input=input_data, stdin=subprocess.DEVNULL if input_data is None else None,
+                       stdout=sys.stderr, timeout=100, cwd=base, env={**os.environ, "LC_ALL": "C"},
+                       creationflags=subprocess.CREATE_NO_WINDOW if windows else 0)
 
     if not (data / "PG_VERSION").exists():
-        with tempfile.TemporaryDirectory(dir=base) as tmp:
-            pwfile = Path(tmp) / "password"
-            pwfile.write_text(creds["admin"] + "\n", encoding="ascii")
-            pwfile.chmod(0o600)
-            pg_cmd("initdb", "-D", pg_path(data), "-U", "qstudio_admin", "--pwfile", pg_path(pwfile),
-                   "--auth=scram-sha-256", "--encoding=UTF8", "--locale=C")
+        init_args = ("-D", pg_path(data), "-U", "qstudio_admin",
+                     "--auth=scram-sha-256", "--encoding=UTF8", "--locale=C")
+        if windows:
+            # Without a console, initdb reads both password prompts from stdin.
+            password = (creds["admin"] + "\n").encode("ascii")
+            pg_cmd("initdb", *init_args, "--pwprompt", input_data=password * 2)
+        else:
+            with tempfile.TemporaryDirectory(dir=base) as tmp:
+                pwfile = Path(tmp) / "password"
+                pwfile.write_text(creds["admin"] + "\n", encoding="ascii")
+                pwfile.chmod(0o600)
+                pg_cmd("initdb", *init_args, "--pwfile", pwfile)
 
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
