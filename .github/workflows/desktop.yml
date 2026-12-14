@@ -63,11 +63,11 @@ jobs:
           $env:MAKENSIS = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
           node apps/desktop/windows-package.cjs
           if ($LASTEXITCODE) { throw 'Windows installer build failed' }
+          $installers = @(Get-ChildItem apps/desktop/dist-win/*-setup.exe)
+          if ($installers.Count -ne 1) { throw 'Expected one Windows installer' }
           $py = uv python find 3.13.12 --managed-python
           & $py apps/desktop/smoke.py "$PWD/apps/desktop/runtime/python/python.exe" "$PWD/apps/desktop/runtime/postgres/bin"
           if ($LASTEXITCODE) { throw 'Staged runtime smoke test failed' }
-          $installers = @(Get-ChildItem apps/desktop/dist-win/*-setup.exe)
-          if ($installers.Count -ne 1) { throw 'Expected one Windows installer' }
           $result = Start-Process $installers[0].FullName -ArgumentList '/S' -Wait -PassThru
           if ($result.ExitCode) { throw "Installer exited $($result.ExitCode)" }
           $installed = Join-Path $env:LOCALAPPDATA 'Programs\Q-Studio'
