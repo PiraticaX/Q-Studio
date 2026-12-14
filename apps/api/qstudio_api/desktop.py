@@ -8,7 +8,6 @@ import secrets
 import socket
 import subprocess
 import sys
-import tempfile
 import uuid
 from pathlib import Path
 
@@ -87,25 +86,24 @@ def main():
         # PG16 Windows utilities do not consistently accept Unicode in absolute arguments.
         return path.relative_to(base) if windows else path
 
-    def pg_cmd(name, *args, input_data=None):
+    def pg_cmd(name, *args):
         subprocess.run([str(pg / (name + native_suffix)), *map(str, args)], check=True,
-                       input=input_data, stdin=subprocess.DEVNULL if input_data is None else None,
-                       stdout=sys.stderr, timeout=100, cwd=base, env={**os.environ, "LC_ALL": "C"},
+                       stdin=subprocess.DEVNULL, stdout=sys.stderr, timeout=100, cwd=base,
+                       env={**os.environ, "LC_ALL": "C"},
                        creationflags=subprocess.CREATE_NO_WINDOW if windows else 0)
 
     if not (data / "PG_VERSION").exists():
-        init_args = ("-D", pg_path(data), "-U", "qstudio_admin",
-                     "--auth=scram-sha-256", "--encoding=UTF8", "--locale=C")
-        if windows:
-            # Without a console, initdb reads both password prompts from stdin.
-            password = (creds["admin"] + "\n").encode("ascii")
-            pg_cmd("initdb", *init_args, "--pwprompt", input_data=password * 2)
-        else:
-            with tempfile.TemporaryDirectory(dir=base) as tmp:
-                pwfile = Path(tmp) / "password"
-                pwfile.write_text(creds["admin"] + "\n", encoding="ascii")
-                pwfile.chmod(0o600)
-                pg_cmd("initdb", *init_args, "--pwfile", pwfile)
+        # The bootstrap file inherits the private profile's ACL on Windows.
+        pwfile = base / f".pg-init-{secrets.token_hex(16)}"
+        fd = os.open(pwfile, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        try:
+            with os.fdopen(fd, "w", encoding="ascii") as stream:
+                stream.write(creds["admin"] + "\n")
+            pg_cmd("initdb", "-D", pg_path(data), "-U", "qstudio_admin",
+                   "--auth=scram-sha-256", "--encoding=UTF8", "--locale=C",
+                   "--pwfile", pg_path(pwfile))
+        finally:
+            pwfile.unlink(missing_ok=True)
 
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
