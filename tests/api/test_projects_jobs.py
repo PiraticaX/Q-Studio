@@ -272,3 +272,36 @@ def test_provider_credentials_are_encrypted_and_never_returned(stack, user):
                     json={"kind": "circuit", "qsir": {"num_qubits": 1, "num_clbits": 0, "operations": []}, "provider_id": "ibm_quantum",
                           "backend": "ibm_x", "credential_id": r["id"]}).status_code in (402, 409)
     user.ok("DELETE", f"/provider-connections/{r['id']}")
+
+
+def test_run_structures_are_scoped_validated_and_immutable(client, user, project):
+    pid = project["id"]
+    path = "data/h2.xyz"
+    original = "2\nRecorded geometry\nH 0 0 0\nH 0.735 0 0\n"
+    file = user.ok("PUT", f"/projects/{pid}/file", json={"path": path, "content": original})["file"]
+    bad_path = "data/bad.xyz"
+    user.ok("PUT", f"/projects/{pid}/file", json={"path": bad_path, "content": "2\nTruncated\nH 0 0 0\n"})
+    url = f"/projects/{pid}/jobs"
+    spec = {"kind": "algorithm", "algorithm_id": "bell", "seed": 42, "shots": 128}
+    invalid = user.req("POST", url, json={**spec, "structure_paths": [bad_path]})
+    assert invalid.status_code == 422 and invalid.json()["error"]["code"] == "invalid_structure"
+    other = client("Other workspace")
+    other_project = other.ok("POST", "/projects", json={"workspace_id": other.workspace, "name": "Other"})["project"]
+    assert other.req("POST", f"/projects/{other_project['id']}/jobs", json={**spec, "structure_paths": [path]}).status_code == 404
+    job = user.ok("POST", url, json={**spec, "structure_paths": [path]})["job"]
+    user.ok("PUT", f"/projects/{pid}/file", json={"path": path, "content": original.replace("0.735", "9"),
+                                                  "base_revision": file["revision"]})
+    run = user.wait_job(job["id"])
+    assert run["status"] == "succeeded"
+    assert run["structures"][0]["atoms"][1]["xyz"] == [0.735, 0, 0]
+    for suffix in ("", "/result", "/logs"):
+        assert other.req("GET", f"/jobs/{run['id']}{suffix}").status_code == 404
+    rerun = user.ok("POST", f"/jobs/{run['id']}/rerun")["job"]
+    assert user.wait_job(rerun["id"])["structures"] == run["structures"]
+    export = user.req("GET", f"/jobs/{run['id']}/export", params={"format": "json"}).json()
+    assert export["job"]["structures"] == run["structures"]
+    archive = user.req("GET", f"/projects/{pid}/export").content
+    imported = user.ok("POST", "/projects/import", json={"workspace_id": user.workspace,
+                       "archive_base64": base64.b64encode(archive).decode()})
+    new = user.ok("POST", f"/projects/{imported['project_id']}/jobs", json={**spec, "structure_paths": [path]})["job"]
+    assert user.wait_job(new["id"])["structures"][0]["atoms"][1]["xyz"] == [9, 0, 0]

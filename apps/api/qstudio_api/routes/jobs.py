@@ -14,8 +14,11 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import Response, StreamingResponse
 
 from qstudio_quantum.algorithms import LIBRARY
+from qstudio_quantum.esol import ALGORITHM_ID as ESOL_ID, DATA_FILES as ESOL_FILES, DIGESTS as ESOL_HASHES
 from qstudio_quantum.parsers import parse_source
+from qstudio_quantum.portfolio import ALGORITHM_ID as NIKKEI225_ID, DATA_SHA256
 from qstudio_quantum.qsir import Circuit, QSIRError, validate
+from qstudio_quantum.structures import MAX_STRUCTURE_BYTES, parse_structure
 from qstudio_quantum.simulator import MAX_DENSITY_QUBITS, MAX_STATEVECTOR_QUBITS, NoiseModel, SimulationError
 
 from ..db import Json, Tx
@@ -39,6 +42,8 @@ class JobBody(BaseModel):
     framework: Literal["qiskit", "cirq", "pennylane", "openqasm", "python"] | None = None
     algorithm_id: str | None = None
     algorithm_params: dict = Field(default_factory=dict)
+    structure_paths: list[str] = Field(default_factory=list, max_length=8)
+    portfolio_data_path: str | None = Field(default=None, max_length=512)
     provider_id: str = "qstudio_local"
     backend: str = "statevector"
     credential_id: str | None = None
@@ -116,8 +121,23 @@ def _resolve_circuit(t: Tx, ctx: Ctx, p: dict, b: JobBody) -> tuple[dict | None,
 
 @api("POST", "/api/v1/projects/{project_id}/jobs", body=JobBody, scope="jobs")
 def submit_job(ctx: Ctx):
+    return _submit_job(ctx)
+
+
+def _submit_job(ctx: Ctx, *, use_saved_esol_inputs: bool = False, saved_structures: list | None = None):
     b: JobBody = ctx.body
     hardware = b.provider_id != "qstudio_local"
+    if b.kind == "algorithm" and b.algorithm_id == ESOL_ID:
+        if hardware or b.backend != "statevector" or b.noise or b.parameter_bindings:
+            raise ApiError(422, "invalid_esol_run", "Use the ideal Statevector simulator for ESOL")
+    if b.portfolio_data_path is not None and (b.kind != "algorithm" or b.algorithm_id != NIKKEI225_ID):
+        raise ApiError(422, "invalid_parameters", "Portfolio data files require the Nikkei 225 algorithm")
+    if b.kind == "algorithm" and b.algorithm_id == NIKKEI225_ID:
+        if hardware or b.backend != "statevector" or b.noise or b.shots < 1 or b.parameter_bindings:
+            raise ApiError(422, "invalid_portfolio_run", "Use the ideal Statevector simulator with at least one shot")
+    if ctx.settings.env == "desktop" and (hardware or b.kind == "native"):
+        raise ApiError(422, "desktop_simulation_only",
+                       "Desktop runs validated circuits on the bundled simulators. Native Python and hardware jobs are unavailable.")
     if b.backend not in ("statevector", "density_matrix") and not hardware:
         raise ApiError(422, "invalid_backend", "Local backends: statevector, density_matrix")
     try:
@@ -145,6 +165,54 @@ def submit_job(ctx: Ctx):
                               ctx.user_id, b.idempotency_key)
             if prev:
                 return {"job": prev, "idempotent_replay": True}
+        if b.portfolio_data_path is not None:
+            from .projects import clean_path, file_bytes
+            from qstudio_quantum.portfolio import MAX_DATA_BYTES
+
+            path = clean_path(b.portfolio_data_path)
+            row = t.fetchone("""SELECT * FROM project_files
+                                WHERE project_id = $1 AND path = $2 AND deleted_at IS NULL""", p["id"], path)
+            if not row:
+                raise not_found("Portfolio data file")
+            if row["size_bytes"] > MAX_DATA_BYTES:
+                raise ApiError(422, "invalid_parameters", "Benchmark file must be at most 500 KB")
+            try:
+                benchmark = file_bytes(row).decode("ascii")
+            except UnicodeDecodeError as e:
+                raise ApiError(422, "invalid_parameters", "Choose the original OR-Library port5.txt file") from e
+            # The job keeps a snapshot. Reruns remain reproducible after project file edits.
+            b.algorithm_params = {"benchmark": benchmark, "benchmark_path": path}
+        if b.kind == "algorithm" and b.algorithm_id == ESOL_ID and not use_saved_esol_inputs:
+            from .projects import file_bytes
+
+            snapshot = {}
+            for key, path in ESOL_FILES.items():
+                row = t.fetchone("""SELECT * FROM project_files
+                                    WHERE project_id = $1 AND path = $2 AND deleted_at IS NULL""", p["id"], path)
+                if not row:
+                    raise not_found(f"ESOL project file {path}")
+                if row["size_bytes"] > 500_000:
+                    raise ApiError(422, "invalid_parameters", f"{path} is larger than 500 KB")
+                try:
+                    snapshot[key] = file_bytes(row).decode("utf-8")
+                except UnicodeDecodeError as e:
+                    raise ApiError(422, "invalid_parameters", f"{path} must be UTF-8") from e
+            b.algorithm_params = snapshot
+        structures = saved_structures if saved_structures is not None else []
+        if b.structure_paths:
+            from .projects import clean_path, file_bytes
+
+            for path in dict.fromkeys(map(clean_path, b.structure_paths)):
+                row = t.fetchone("""SELECT * FROM project_files
+                                    WHERE project_id = $1 AND path = $2 AND deleted_at IS NULL""", p["id"], path)
+                if not row:
+                    raise not_found("Molecular structure file")
+                if row["size_bytes"] > MAX_STRUCTURE_BYTES:
+                    raise ApiError(422, "invalid_structure", "A structure file must be at most 64 KB")
+                try:
+                    structures.append(parse_structure(path, file_bytes(row)))
+                except ValueError as exc:
+                    raise ApiError(422, "invalid_structure", str(exc)) from exc
         qsir, conversion, source, source_path = _resolve_circuit(t, ctx, p, b)
         num_qubits, circuit_hash = 0, None
         if qsir is not None:
@@ -177,7 +245,7 @@ def submit_job(ctx: Ctx):
                 "framework": b.framework or (conversion or {}).get("framework"), "conversion": conversion,
                 "algorithm_id": b.algorithm_id, "algorithm_params": b.algorithm_params, "shots": b.shots, "seed": b.seed,
                 "noise": b.noise, "parameter_bindings": b.parameter_bindings, "method": b.backend,
-                "credential_id": b.credential_id, "allow_partial": b.allow_partial}
+                "credential_id": b.credential_id, "allow_partial": b.allow_partial, "structures": structures}
         rejected = budget is not None and not budget["allowed"]
         job = t.fetchone("""INSERT INTO execution_jobs (experiment_id, project_id, workspace_id, organisation_id, submitted_by, kind,
                               mode, provider_id, backend, framework, status, idempotency_key, spec, source_file_path, source_hash,
@@ -268,6 +336,14 @@ def _job_out(j: dict) -> dict:
     spec = j.get("spec") or {}
     out["config"] = {k: spec.get(k) for k in ("shots", "seed", "noise", "parameter_bindings", "method", "algorithm_id",
                                               "algorithm_params", "source_path", "framework")}
+    if spec.get("algorithm_id") == NIKKEI225_ID:
+        out["config"]["algorithm_params"] = {"data_sha256": DATA_SHA256}
+        if path := (spec.get("algorithm_params") or {}).get("benchmark_path"):
+            out["config"]["algorithm_params"]["benchmark_path"] = path
+    if spec.get("algorithm_id") == ESOL_ID:
+        out["config"]["algorithm_params"] = {"dataset_hashes": ESOL_HASHES}
+    if spec.get("structures"):
+        out["structures"] = spec["structures"]
     out["conversion"] = spec.get("conversion")
     return out
 
@@ -441,7 +517,8 @@ def rerun_job(ctx: Ctx):
         body["kind"] = "algorithm"
     ctx.body = JobBody.model_validate({k: v for k, v in body.items() if v is not None})
     ctx.params["project_id"] = str(p["id"])
-    out = submit_job(ctx)
+    out = _submit_job(ctx, use_saved_esol_inputs=spec.get("algorithm_id") == ESOL_ID,
+                      saved_structures=spec.get("structures") or [])
     with ctx.tx() as t:
         t.execute("UPDATE execution_jobs SET parent_job_id = $2 WHERE id = $1", out["job"]["id"], j["id"])
     out["job"]["parent_job_id"] = j["id"]

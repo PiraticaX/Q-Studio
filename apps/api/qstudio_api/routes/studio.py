@@ -259,6 +259,12 @@ def clone_algorithm(ctx: Ctx):
                   "".join(f"* {l}\n" for l in a.limitations) +
                   f"\n## Parameters\n\n```json\n{json.dumps(ctx.body.params or {pp.name: pp.default for pp in a.params}, indent=2)}\n```\n")
         write_file(t, ctx, p, "README.md", readme.encode(), "text/markdown", None, create_only=True)
+        if a.variational:
+            workflow = {"schema":"qstudio.algorithm/1", "algorithm_id":a.id, "params":{**{pp.name:pp.default for pp in a.params}, **ctx.body.params}}
+            write_file(t, ctx, p, "qstudio.algorithm.json", json.dumps(workflow, indent=2).encode(), "application/json", None, create_only=True)
+            readme += "\n## Complete workflow\n\nUse Run library workflow in the project editor. Edit qstudio.algorithm.json to change algorithm parameters. Running src/main.py executes only the circuit preview; it does not perform training or optimisation.\n"
+            # Keep the README written above immutable at revision 1; update by the normal versioned writer.
+            write_file(t, ctx, p, "README.md", readme.encode(), "text/markdown", 1)
         write_file(t, ctx, p, "src/main.py", code.code.encode(), "text/x-python", None, create_only=True)
         doc = c.to_dict()
         cid = t.fetchval("""INSERT INTO circuits (project_id, workspace_id, name, qsir, source_framework, content_hash, created_by)

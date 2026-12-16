@@ -1,0 +1,4 @@
+{
+  "qwen": {"name":"Qwen 3.5 4B","publisher":"Qwen","license":"Apache-2.0","quantization":"Q4_K_M","bytes":3032091584,"minRAM":8589934592,"sha256":"217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14","url":"https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF/resolve/8d43d974efc48399cb58957ad49c8b26bf5a109c/Qwen3.5-4B-Q4_K_M.gguf"},
+  "gpt-oss": {"name":"OpenAI gpt-oss-20b","publisher":"OpenAI","license":"Apache-2.0","quantization":"MXFP4","bytes":12109566624,"minRAM":25769803776,"sha256":"27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901","url":"https://huggingface.co/ggml-org/gpt-oss-20b-GGUF/resolve/41e8a94d15d62070b36cf4553a0250717ecf46b8/gpt-oss-20b-MXFP4.gguf"}
+}

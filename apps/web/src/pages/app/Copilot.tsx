@@ -1,66 +1,194 @@
-// Knowledge Copilot: verified guidance from Q-Studio knowledge and the user's selected work.
-// Fully local — no external AI provider, model, embeddings or external search. The former external-model
-// conversations remain readable (legacy, read-only).
-import React, { useEffect, useState } from "react";
-import { LuLibrary } from "react-icons/lu";
-import { get } from "../../lib/api";
-import { useSearch } from "../../lib/router";
+import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { get, post } from "../../lib/api";
+import { desktop, LocalModelStatus, ModelMessage } from "../../lib/desktop";
+import { Link, useSearch } from "../../lib/router";
 import { useSession } from "../../lib/session";
-import { Badge, Field, Notice, Panel, SkeletonRows, useAsync, Tabs } from "../../components/ui";
-import { CHIPS, KContext, KnowledgeView, LocalChat } from "../../components/KnowledgePanel";
+import { Button, ErrorNotice, Field, Notice, Panel, useAsync } from "../../components/ui";
+import { checkedAnswer, scientificWarnings, COPILOT_SYSTEM, COPILOT_RETRY, Evidence, runEvidence } from "../../lib/runEvidence";
+
+import { readChat, changeChat, followRun, subscribeChat } from "../../lib/copilotSession";
+
+const gib = (n: number) => (n / 1024 ** 3).toFixed(1);
+const help = "Use Q-Studio Desktop with a local model to ask questions about your runs.";
+type Message = { role: "user" | "assistant"; text: string; sources?: Evidence[] };
 
 export function CopilotPage() {
-  const s = useSession(); const search = useSearch();
-  const status = useAsync(() => get("/knowledge-copilot/status"), []);
-  const projects = useAsync(() => s.workspace ? get("/projects", { workspace_id: s.workspace.id }) : Promise.resolve({ projects: [] }), [s.workspace?.id]);
-  const [pid, setPid] = useState(""); const [kind, setKind] = useState<"none" | "circuit" | "job" | "file">("none"); const [ref, setRef] = useState("");
-  const circuits = useAsync(() => pid ? get(`/projects/${pid}/circuits`) : Promise.resolve({ circuits: [] }), [pid]);
-  const jobs = useAsync(() => pid ? get(`/projects/${pid}/jobs`, { limit: 50 }) : Promise.resolve({ jobs: [] }), [pid]);
-  const files = useAsync(() => pid ? get(`/projects/${pid}/files`) : Promise.resolve({ files: [] }), [pid]);
-  const [tab, setTab] = useState<"ask" | "legacy">("ask");
-  useEffect(() => { setRef(""); }, [kind, pid]);
-  const job = kind === "job" ? jobs.data?.jobs.find((j: any) => j.id === ref) : null;
-  const context: KContext = !ref ? {} : kind === "circuit" ? { circuit_id: ref } : kind === "job" ? { job_id: ref } : kind === "file" ? { file_id: ref } : {};
-  const chipKinds = !ref ? ["none"] : kind === "job" ? (job?.status === "succeeded" ? ["result", "job"] : ["job"]) : [kind];
-  const chips = chipKinds.flatMap((k) => CHIPS[k]);
-  const article = new URLSearchParams(search).get("article");
-  if (status.loading) return <div className="page"><SkeletonRows /></div>;
-  const st = status.data;
-  return <div className="page">
-    <div className="page-head"><div><h1>Knowledge Copilot</h1><p>Verified guidance from Q-Studio knowledge and your selected work.</p></div>
-      <Badge tone="ok"><LuLibrary size={12} /> Local knowledge only</Badge></div>
-    <Notice>{st?.notice} It cannot run code, submit or retry jobs, or change settings. General questions are handled locally by the imported instruction model; verified Q-Studio answers still show their sources.</Notice>
-    {st?.articles === 0 && <Notice tone="warn">The documentation index is empty. Ask your administrator to verify the knowledge bundle and rebuild the index.</Notice>}
-    <div style={{ height: 16 }} />
-    {st?.legacy_conversations > 0 && <><Tabs value={tab} onChange={setTab} tabs={[{ id: "ask", label: "Ask" }, { id: "legacy", label: `Legacy conversations (${st.legacy_conversations})` }]} /><div style={{ height: 12 }} /></>}
-    {tab === "legacy" ? <LegacyConversations projects={projects.data?.projects || []} /> :
-      <div className="grid" style={{ gridTemplateColumns: "minmax(240px, 300px) minmax(0, 1fr)" }}>
-        <Panel title="Selected work"><div className="stack lg">
-          <Field label="Project" htmlFor="kc-project"><select id="kc-project" className="select" value={pid} onChange={(e) => setPid(e.target.value)}>
-            <option value="">None — documentation only</option>{projects.data?.projects.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
-          {pid && <Field label="Context type" htmlFor="kc-kind"><select id="kc-kind" className="select" value={kind} onChange={(e) => setKind(e.target.value as any)}>
-            <option value="none">None</option><option value="circuit">Circuit</option><option value="job">Run</option><option value="file">Source file</option></select></Field>}
-          {pid && kind === "circuit" && <Field label="Circuit" htmlFor="kc-ref"><select id="kc-ref" className="select" value={ref} onChange={(e) => setRef(e.target.value)}>
-            <option value="">Select…</option>{circuits.data?.circuits.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>}
-          {pid && kind === "job" && <Field label="Run" htmlFor="kc-ref"><select id="kc-ref" className="select" value={ref} onChange={(e) => setRef(e.target.value)}>
-            <option value="">Select…</option>{jobs.data?.jobs.map((j: any) => <option key={j.id} value={j.id}>{j.id.slice(0, 8)} · {j.status} · {j.backend}</option>)}</select></Field>}
-          {pid && kind === "file" && <Field label="Source file" htmlFor="kc-ref"><select id="kc-ref" className="select" value={ref} onChange={(e) => setRef(e.target.value)}>
-            <option value="">Select…</option>{files.data?.files.filter((f: any) => /\.(py|qasm)$/.test(f.path)).map((f: any) => <option key={f.id} value={f.id}>{f.path}</option>)}</select></Field>}
-          <div className="meta">Only identifiers are sent to the Q-Studio server, which checks your access before reading anything. Source files are parsed statically and never executed.</div>
-          <div className="meta">{st?.articles} verified articles{st?.last_indexed ? ` · indexed ${new Date(st.last_indexed.finished_at).toLocaleString()}` : ""}</div>
-        </div></Panel>
-        <div className="stack lg"><LocalChat /><Panel title="Verified Q-Studio knowledge"><KnowledgeView context={context} chips={chips} workspaceId={s.workspace?.id} initialArticle={article} /></Panel></div>
-      </div>}
+  const { workspace } = useSession();
+  const initial = new URLSearchParams(useSearch()).get("run") || "";
+  const projects = useAsync(() => workspace ? get("/projects", { workspace_id: workspace.id }) : Promise.resolve(null), [workspace?.id]);
+  const [pid, setPid] = useState("");
+  const [run, setRun] = useState(initial);
+  const jobs = useAsync(() => pid ? get(`/projects/${pid}/jobs`, { limit: 50 }) : Promise.resolve(null), [pid]);
+  const [evidence, setEvidence] = useState<{j: any; res: any; logs: any[]} | null>(null);
+  const [err, setErr] = useState<unknown>(null);
+  const ready = evidence?.j?.id === run ? evidence : null;
+  useEffect(() => {
+    setRun(initial);
+  }, [initial]);
+  useEffect(() => {
+    let live = true;
+    let timer: ReturnType<typeof setTimeout>;
+    setEvidence(null); setErr(null);
+    const refresh = async () => {
+      try {
+        const { job } = await get(`/jobs/${run}`);
+        const [result, logs] = await Promise.all([
+          job.status === "succeeded" ? get(`/jobs/${run}/result`) : Promise.resolve(null),
+          get(`/jobs/${run}/logs`).catch(() => null),
+        ]);
+        if (!live) return;
+        setEvidence({j: job, res: result?.result, logs: logs?.logs ?? []});
+        if (!["succeeded", "failed", "unknown", "cancelled", "timed_out"].includes(job.status)) timer = setTimeout(refresh, 1500);
+      } catch (error) { if (live) setErr(error); }
+    };
+    if (run) void refresh();
+    return () => { live = false; clearTimeout(timer); };
+  }, [run]);
+  return <div className="page stack lg"><div className="page-head"><div><h1>Q-Studio Copilot</h1><p>Ask about a circuit, result, or execution error.</p></div></div>
+    {!desktop?.copilot ? <Notice>{help}</Notice> : <>
+      <Panel title="Run context"><div className="row wrap">
+        <Field label="Project" htmlFor="copilot-project"><select className="select" id="copilot-project" value={pid} onChange={e => {setPid(e.target.value); setRun("");}}>
+          <option value="">Choose a project</option>{projects.data?.projects.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
+        {pid && <Field label="Run" htmlFor="copilot-run"><select className="select" id="copilot-run" value={run} onChange={e => setRun(e.target.value)}>
+          <option value="">Choose a run</option>{jobs.data?.jobs.map((j: any) => <option key={j.id} value={j.id}>{j.id.slice(0, 8)} · {j.status}</option>)}</select></Field>}
+      </div><ErrorNotice error={err} /></Panel>
+      <RunCopilot key={run || "general"} j={ready?.j} res={ready?.res} logs={ready?.logs ?? []} waiting={!!run && !ready} />
+    </>}
   </div>;
 }
 
-function LegacyConversations({ projects }: { projects: any[] }) {
-  const [pid, setPid] = useState(projects[0]?.id || "");
-  const h = useAsync(() => pid ? get(`/projects/${pid}/copilot`) : Promise.resolve({ messages: [] }), [pid]);
-  return <Panel title="Legacy conversations (read-only)"><div className="stack lg">
-    <Notice tone="warn">These messages were produced by the former external AI integration, which has been removed. They are kept read-only, are visible only to you, and are not used by Knowledge Copilot. Treat their content as unverified.</Notice>
-    <Field label="Project" htmlFor="kc-legacy-project"><select id="kc-legacy-project" className="select" value={pid} onChange={(e) => setPid(e.target.value)}>{projects.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
-    {h.loading ? <SkeletonRows /> : !h.data?.messages.length ? <span className="muted">No legacy messages in this project.</span> :
-      <table className="table"><tbody>{h.data.messages.map((m: any) => <tr key={m.id}><td className="meta">{m.role === "assistant" ? `legacy (${m.provider || "external"})` : "you"}</td>
-        <td style={{ whiteSpace: "pre-wrap" }}>{m.content}</td></tr>)}</tbody></table>}</div></Panel>;
+export function RunCopilot({j, res, logs, waiting, openTab}: {j?: any; res?: any; logs: any[]; waiting?: boolean; openTab?: (tab: string) => void}) {
+  const api = desktop?.copilot;
+  const session = useSession();
+  const chatKey = `${session.user?.id || 'local'}:${session.workspace?.id || 'default'}`;
+  const chat = useSyncExternalStore(subscribeChat, () => readChat(chatKey));
+  useEffect(() => { if (j) followRun(chatKey, {j, res, logs}); }, [chatKey, j, res, logs]);
+  const context = j ? {j, res, logs, document:undefined} : chat.context;
+  useEffect(() => {
+    const id = chat.context.j?.id;
+    if (j || !id || ["succeeded","failed","unknown","cancelled","timed_out"].includes(chat.context.j?.status)) return;
+    let live = true;
+    const refresh = async () => {
+      try {
+        const {job} = await get(`/jobs/${id}`);
+        const [result,logs] = await Promise.all([job.status === "succeeded" ? get(`/jobs/${id}/result`) : Promise.resolve(null),get(`/jobs/${id}/logs`)]);
+        if (live && readChat(chatKey).context.j?.id === id) followRun(chatKey,{j:job,res:result?.result,logs:logs.logs ?? []});
+      } catch { /* The job view still exposes errors; transient polling failures retry. */ }
+    };
+    const timer = setInterval(refresh,2000); void refresh();
+    return () => {live=false;clearInterval(timer);};
+  }, [chatKey,j,chat.context.j?.id,chat.context.j?.status]);
+  const {messages, input, busy} = chat;
+  const setInput = (input: string) => changeChat(chatKey, {input});
+  const setMessages = (value: Message[] | ((old: Message[]) => Message[])) => changeChat(chatKey, {messages: typeof value === 'function' ? value(readChat(chatKey).messages) : value});
+  const setBusy = (busy: boolean) => changeChat(chatKey, {busy});
+  const [status, setStatus] = useState<LocalModelStatus | null>(null);
+  const [problem, setProblem] = useState("");
+  const [manage, setManage] = useState(false);
+  const [managing, setManaging] = useState(false);
+  const live = useRef(true);
+  const answerActive = useRef(false);
+  useEffect(() => {
+    live.current = true;
+    if (!api) return;
+    const refresh = () => api.status().then(value => { if (live.current) setStatus(value); }, () => { if (live.current) setProblem("Could not read local model status."); });
+    void refresh();
+    const timer = setInterval(refresh, 1100);
+    return () => { live.current = false; clearInterval(timer); };
+  }, [api]);
+  if (!api) return <Notice>{help}</Notice>;
+  const selected = status?.models.find(m => m.id === status.selected && m.installed);
+  async function action(work: () => Promise<unknown>) {
+    setManaging(true); setProblem("");
+    try { await work(); if (live.current) setStatus(await api!.status()); }
+    catch (error) { if (live.current) setProblem(error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, "") : "Model operation failed."); }
+    finally { if (live.current) setManaging(false); }
+  }
+  async function send() {
+    const question = input.trim();
+    if (!question || !selected || readChat(chatKey).busy || (waiting && chat.useContext)) return;
+    answerActive.current = true;
+    setBusy(true); setInput(""); setProblem(""); changeChat(chatKey, {problem:""});
+    const evidence = runEvidence(chat.useContext ? context.j : undefined, context.res, context.logs, question);
+    if (chat.useContext && context.document) evidence.push({id:"editor",tab:"circuit",title:context.document.title,facts:context.document.content});
+    let history: ModelMessage[] = messages.slice(-12).map(m => ({role: m.role, content: m.text.slice(0, 2400)}));
+    setMessages(prior => [...prior, {role: "user", text: question}]);
+    const proposal = /design|build|create|generate|construct|write.*circuit/i.test(question);
+    const system = COPILOT_SYSTEM;
+    while (JSON.stringify(history).length > 12000) history.shift();
+    const batch: ModelMessage[] = [{role: "system", content: system}, ...history, {role: "user", content: JSON.stringify({question, evidence, session_activity:readChat(chatKey).trail, context_note:"Previous messages may refer to earlier runs. Current evidence supersedes earlier run facts."})}];
+    try {
+      let answer = checkedAnswer(await api!.chat(batch), evidence, proposal);
+      if (!answer) answer = checkedAnswer(await api!.chat([{role: "system", content: system + COPILOT_RETRY}, batch.at(-1)!]), evidence, proposal);
+      if (answer) {
+        setMessages(prior => [...prior, {role: "assistant", text: answer!.text, sources: evidence.filter(e => answer!.sources.includes(e.id))}]);
+      } else {
+        const fallback = evidence.find(e => e.id === "scope" || e.id === "failure" || e.id === "esol-encoding");
+        setMessages(prior => [...prior, {role: "assistant", text: fallback?.facts || "The local model did not produce an answer I could verify. These run records are available:", sources: fallback ? [fallback] : evidence.filter(e => e.id !== "provenance").slice(0, 5)}]);
+      }
+    } catch (error) { changeChat(chatKey, {problem:error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, "") : "Local inference failed."}); }
+    finally { answerActive.current = false; setBusy(false); }
+  }
+  const ready = !!selected && (!waiting || !chat.useContext);
+  return <Panel title="Q-Studio Copilot" actions={<Button size="sm" onClick={() => setManage(!manage)}>{manage ? "Hide models" : "Manage models"}</Button>}>
+    <div className="stack lg">
+      {context.j ? <div className="meta">{context.j.project?.name} · Run {context.j.id.slice(0, 8)} · {context.j.status} {!openTab && context.j.project?.id && <Link to={`/app/projects/${context.j.project.id}/jobs/${context.j.id}`}>Open run</Link>}</div> :
+        <div className="meta">{waiting ? "Loading run context…" : "No run selected"}</div>}
+      <label className="row"><input type="checkbox" checked={chat.useContext} onChange={e=>changeChat(chatKey,{useContext:e.target.checked})} />Use current run or editor context</label>
+      {!chat.useContext && <div className="meta">General conversation. Current run records are excluded from this answer; previous conversation remains visible.</div>}
+      {(manage || !selected) && <div className="stack">
+        {!status ? <p>Checking local models…</p> : <>
+          <div className="meta">{gib(status.availableBytes)} GiB storage available · {gib(status.memory)} GiB device memory · llama.cpp {status.runtime}</div>
+          {status.models.map(m => <div className="row wrap" key={m.id}>
+            <div className="grow"><b>{m.name}</b><div className="meta">{gib(m.bytes)} GiB · {m.quantization} · {m.license}{m.id === "qwen" ? " · Recommended" : " · Experimental"}</div></div>
+            {!status.supported || status.memory < m.minRAM ? <span className="meta">This device lacks the required platform or memory.</span> :
+              m.installed ? <>
+                <Button size="sm" disabled={managing || busy || status.chatting || selected?.id === m.id} onClick={() => action(() => api.select(m.id))}>{selected?.id === m.id ? "Selected" : "Select"}</Button>
+                <Button size="sm" disabled={managing || busy || status.chatting} onClick={() => action(() => api.remove(m.id))}>Remove download</Button>
+              </> : <>
+                <Button size="sm" disabled={managing || !!status.transfer} onClick={() => action(() => api.install(m.id))}>Download</Button>
+                <Button size="sm" disabled={managing || !!status.transfer} onClick={() => action(() => api.import(m.id))}>Import GGUF</Button>
+              </>}
+          </div>)}
+          {status.transfer && <div className="row wrap"><span>{status.transfer.phase} · {gib(status.transfer.done)} GiB</span><Button size="sm" onClick={() => api.cancelInstall()}>Cancel download</Button></div>}
+        </>}
+      </div>}
+      {(problem || chat.problem) && <Notice tone="err">{problem || chat.problem}</Notice>}
+      {messages.length > 0 && <Button size="sm" disabled={busy} onClick={() => setMessages([])}>Clear chat</Button>}
+      <div className="stack" aria-live="polite">
+        {messages.map((m, i) => <div key={i} className={m.role === "user" ? "notice" : "stack"}>
+          <b>{m.role === "user" ? "You" : "Q-Studio Copilot"}</b>
+          <CopilotAnswer text={m.text} />
+          {m.sources?.map(e => <details key={e.id}><summary>{e.title}</summary><p className="meta" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{e.facts}</p>
+            {openTab && <Button size="sm" onClick={() => openTab(e.tab)}>Open {e.tab}</Button>}</details>)}
+        </div>)}
+      </div>
+      {busy && <div className="meta" role="status">Generating locally… You can continue working while the answer completes.</div>}
+      {selected && <form className="row wrap" onSubmit={e => {e.preventDefault(); e.stopPropagation(); void send();}}>
+        <input className="input grow" aria-label="Ask Q-Studio Copilot" value={input} maxLength={5000} disabled={!ready} onChange={e => setInput(e.target.value)} />
+        <Button variant="primary" type="submit" disabled={!input.trim() || !ready || busy || !!status?.chatting}>Ask</Button>
+        {(busy || status?.chatting) && <Button type="button" onClick={() => api.cancel()}>Stop answer</Button>}
+      </form>}
+    </div>
+  </Panel>;
+}
+
+/** Generated code stays a draft until the existing parser validates it. Never executed automatically. */
+function CopilotAnswer({text}: {text: string}) {
+  const [notice, setNotice] = useState("");
+  const parts = text.split(/(```[\s\S]*?```)/g);
+  return <div className="stack">{scientificWarnings(text).map((warning,i)=><Notice key={`science-${i}`} tone="warn">Scientific check: {warning}</Notice>)}{parts.map((part, index) => {
+    const block = /^```([^\n]*)\n([\s\S]*?)```$/.exec(part);
+    if (!block) return <div key={index} style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{part}</div>;
+    const language = block[1].trim().toLowerCase(), code = block[2].trim();
+    const framework = language.includes("qasm") ? (code.includes("OPENQASM 3") ? "openqasm3" : "openqasm2") : language.includes("json") ? "qsir" : "qiskit";
+    return <div key={index} className="stack"><div className="row wrap"><b>{language || "Circuit code"} · draft</b>
+      <Button size="sm" onClick={async () => {try {await navigator.clipboard.writeText(code); setNotice("Copied. Paste into a project source file or the Circuit Designer code importer.");} catch {setNotice("Clipboard unavailable. Select and copy the code below.");}}}>Copy code</Button>
+      <Button size="sm" onClick={async () => {try {
+        if (framework === "qsir") {const checked = await post("/circuits/validate", {qsir:JSON.parse(code)}); if (!checked.valid) throw new Error(checked.error || "Circuit validation failed");}
+        else {const result = await post("/convert/code-to-circuit", {source:code,framework}); if (!result.circuit || !["exact","equivalent"].includes(result.fidelity)) throw new Error("Conversion is partial or unsupported. Review the code and conversion diagnostics before running.");}
+        setNotice("Circuit validation passed. This checks supported syntax and circuit structure, not whether it solves your scientific objective. Review before running.");
+      } catch(error) {setNotice(error instanceof Error ? error.message : "Circuit validation failed.");}}}>Validate circuit</Button></div>
+      <pre className="console" style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{code}</pre></div>;
+  })}{notice && <Notice>{notice}</Notice>}</div>;
 }

@@ -1,0 +1,117 @@
+name: Desktop qualification
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['.github/workflows/desktop.yml', 'apps/desktop/**', 'apps/api/**', 'apps/web/**', 'apps/worker/**', 'database/**', 'packages/**']
+jobs:
+  qualify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: astral-sh/setup-uv@v6
+      - run: npm --prefix apps/web ci
+      - run: npm --prefix apps/web run build
+      - run: npm --prefix apps/desktop ci
+      - run: npm --prefix apps/desktop test
+      - run: npm --prefix apps/desktop exec -- install-electron
+      - run: uv python install 3.13.12
+      - name: Acquire PostgreSQL on Mac
+        if: runner.os == 'macOS'
+        run: brew list --versions postgresql@16 || brew install postgresql@16
+      - name: Stage Mac runtime
+        if: runner.os == 'macOS'
+        run: |
+          py="$(uv python find 3.13.12 --managed-python)"
+          "$py" apps/desktop/stage.py "$(dirname "$(dirname "$py")")" "$(brew --prefix postgresql@16)"
+          "$py" apps/desktop/smoke.py "$PWD/apps/desktop/runtime/python/bin/python3" "$PWD/apps/desktop/runtime/postgres/bin"
+      - name: Stage Windows runtime
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $py = uv python find 3.13.12 --managed-python
+          $root = Split-Path $py
+          $zip = Join-Path $env:RUNNER_TEMP 'qstudio-pg.zip'
+          Invoke-WebRequest 'https://get.enterprisedb.com/postgresql/postgresql-16.16-4-windows-x64-binaries.zip' -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '0e826c1a89861d42ebd2cbbb39a98a6ee500e5a4777851b28649351813a9dd96') {
+            throw 'PostgreSQL archive checksum does not match'
+          }
+          $pgroot = Join-Path $env:RUNNER_TEMP 'qstudio-pg'
+          New-Item -ItemType Directory -Path $pgroot | Out-Null
+          tar -xf $zip -C $pgroot pgsql/bin pgsql/lib pgsql/share pgsql/server_license.txt pgsql/commandlinetools_3rd_party_licenses.txt
+          if ($LASTEXITCODE) { throw 'PostgreSQL extraction failed' }
+          & $py apps/desktop/stage.py $root (Join-Path $pgroot 'pgsql')
+          if ($LASTEXITCODE) { throw 'Windows runtime staging failed' }
+      - name: Compile Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install nsis --version=3.13.0 --yes --no-progress
+          if ($LASTEXITCODE) { throw 'NSIS setup failed' }
+          $env:MAKENSIS = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+          $env:QSTUDIO_NSIS_COMPRESSOR = 'zlib'
+          node apps/desktop/windows-package.cjs
+          if ($LASTEXITCODE) { throw 'Windows installer build failed' }
+      - name: Install, launch, and uninstall Q-Studio on Windows x64
+        if: runner.os == 'Windows'
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          $installers = @(Get-ChildItem apps/desktop/dist-win/*-setup.exe)
+          if ($installers.Count -ne 1) { throw 'Expected one Windows installer' }
+          $py = uv python find 3.13.12 --managed-python
+          & $py apps/desktop/smoke.py "$PWD/apps/desktop/runtime/python/python.exe" "$PWD/apps/desktop/runtime/postgres/bin"
+          if ($LASTEXITCODE) { throw 'Staged runtime smoke test failed' }
+          $result = Start-Process $installers[0].FullName -ArgumentList '/S' -Wait -PassThru
+          if ($result.ExitCode) { throw "Installer exited $($result.ExitCode)" }
+          $installed = Join-Path $env:LOCALAPPDATA 'Programs\Q-Studio'
+          node apps/desktop/installed-smoke.cjs "$installed\Q-Studio.exe"
+          if ($LASTEXITCODE) { throw 'Installed Windows app smoke test failed' }
+          $research = Join-Path $env:APPDATA 'Q-Studio\research'
+          New-Item -ItemType Directory -Path $research -Force | Out-Null
+          $marker = Join-Path $research 'qualification.txt'
+          Set-Content $marker 'Preserve research data'
+          $result = Start-Process "$installed\Uninstall.exe" -ArgumentList '/S' -Wait -PassThru
+          if ($result.ExitCode -or (Test-Path "$installed\Q-Studio.exe") -or !(Test-Path $marker)) {
+            throw 'Uninstall failed to remove the app or preserve research data'
+          }
+      - name: Build internal Mac installer
+        if: runner.os == 'macOS'
+        run: npm --prefix apps/desktop run package
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-internal-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            apps/desktop/dist/*.dmg
+            apps/desktop/dist-win/*-setup.exe
+          if-no-files-found: error
+  downloads:
+    needs: qualify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-internal-*
+          merge-multiple: true
+          path: installers
+      - run: npm --prefix apps/web ci
+      - run: npm --prefix apps/web run build
+      - run: npm --prefix apps/web exec -- playwright install --with-deps chromium
+      - name: Exercise both downloads in Chromium
+        run: |
+          export QSTUDIO_TEST_VERSION="$(node -p "require('./apps/desktop/package.json').version")"
+          export QSTUDIO_TEST_DMG="$(find installers -name '*.dmg' -print -quit)"
+          export QSTUDIO_TEST_EXE="$(find installers -name '*-setup.exe' -print -quit)"
+          node --test apps/web/desktop-download.test.mjs

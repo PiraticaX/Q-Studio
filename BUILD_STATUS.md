@@ -108,3 +108,7 @@ Delivered (docs/KNOWLEDGE_COPILOT.md, docs/KNOWLEDGE_AUTHORING.md):
 1. `source scripts/dev-env.sh` (loads `.env`, sets `PYTHONPATH`).
 2. `make test` (unit) / `make test-all` (needs `TEST_ADMIN_DATABASE_URL`).
 3. Pick an item from the lists above; keep `BUILD_STATUS.md` and the docs in sync.
+
+## Desktop research workflow qualification (2026-12-16)
+
+See docs/RESEARCH_DESKTOP_1_1_1.md and docs/ALGORITHM_QUALIFICATION.md for the 24-algorithm inventory, Copilot changes, local test evidence, exported installers, and explicit Windows/signing/LiH qualification limits. No production deployment was performed.

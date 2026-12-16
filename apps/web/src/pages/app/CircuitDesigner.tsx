@@ -11,6 +11,9 @@ import { CircuitDoc, GateInfo, PALETTE, compact, evalParam, freeSymbols, fromQsi
 import { CodeEditor } from "../../components/CodeEditor";
 import { Histogram, BlochSphere } from "../../viz/quantum";
 import { HardwareRunModal } from "../../components/HardwareRun";
+import { useSession } from "../../lib/session";
+import { followDocument, followRun } from "../../lib/copilotSession";
+import { desktop } from "../../lib/desktop";
 import { KnowledgeButton } from "../../components/KnowledgePanel";
 
 const CONTROLS: Record<string, number> = { cx: 1, cy: 1, cz: 1, ch: 1, crx: 1, cry: 1, crz: 1, cp: 1, ccx: 2, cswap: 1 };
@@ -28,7 +31,7 @@ function useHistory(initial: CircuitDoc | null) {
 }
 
 export function CircuitDesigner({ circuitId }: { circuitId: string }) {
-  const toast = useToast(); const nav = useNavigate();
+  const toast = useToast(); const nav = useNavigate(); const session = useSession();
   const { data, error, loading, setData } = useAsync(() => get(`/circuits/${circuitId}`), [circuitId]);
   const gates = useAsync(() => get("/gates"), []);
   const h = useHistory(null);
@@ -42,6 +45,11 @@ export function CircuitDesigner({ circuitId }: { circuitId: string }) {
 
   useEffect(() => { if (data?.circuit) { h.reset(fromQsir(data.circuit.qsir)); setSavedHash(data.circuit.content_hash); } }, [data?.circuit?.id]);
   const c = h.c; const canEdit = data?.circuit?.project?.my_role !== "viewer";
+  useEffect(() => {
+    const key = `${session.user?.id || 'local'}:${session.workspace?.id || 'default'}`;
+    if (job) followRun(key, {j:job,res:result,logs:[]});
+    else if (c) followDocument(key, `Circuit Designer · ${c.name} (draft)`, JSON.stringify(toQsir(c)));
+  }, [c,job,result,session.user?.id,session.workspace?.id]);
   const op = c?.ops.find((o) => o.id === selected) || null;
 
   // Server-side validation (authoritative QSIR rules) after each change.
@@ -195,7 +203,7 @@ export function CircuitDesigner({ circuitId }: { circuitId: string }) {
               <Field label="Seed"><input className="input mono" placeholder="random" value={runCfg.seed} onChange={(e) => setRunCfg({ ...runCfg, seed: e.target.value.replace(/\D/g, "") })} /></Field></div>
             <Seg value={runCfg.backend} onChange={(v) => setRunCfg({ ...runCfg, backend: v })} options={[{ id: "statevector", label: "Statevector" }, { id: "density_matrix", label: "Density matrix" }]} />
             <Button variant="primary" icon={<LuPlay size={14} />} onClick={run} disabled={!!job && !TERMINAL.includes(job.status) || !!unbound.length}>Simulate</Button>
-            <Button onClick={() => setHwOpen(true)} disabled={!!unbound.length || !validation?.valid}>Run on hardware…</Button>
+            {!desktop && <Button onClick={() => setHwOpen(true)} disabled={!!unbound.length || !validation?.valid}>Run on hardware…</Button>}
             {unbound.length > 0 && <Notice tone="warn">Bind parameters {unbound.join(", ")} first.</Notice>}
             {job && <div className="row"><StatusBadge status={job.status} />{job.runtime_ms != null && <span className="meta">{Number(job.runtime_ms).toFixed(1)} ms</span>}
               <Link className="link meta" to={`/app/projects/${data.circuit.project_id}/jobs/${job.id}`}>Full results</Link></div>}

@@ -16,7 +16,10 @@ import { Hardware } from "./Hardware";
 import { Settings } from "./Settings";
 import { WorkspaceAdmin, Billing } from "./Admin";
 import { Notifications } from "./Notifications";
-import { CopilotPage } from "./Copilot";
+import { CopilotPage, RunCopilot } from "./Copilot";
+import { noteNavigation } from "../../lib/copilotSession";
+import { desktop } from "../../lib/desktop";
+import { DesktopSettings } from "./DesktopSettings";
 
 const NAV = [
   { to: "/app", icon: LuLayoutDashboard, label: "Overview", exact: true },
@@ -28,13 +31,15 @@ const NAV = [
   { to: "/app/algorithms", icon: LuBookOpen, label: "Algorithms" },
   { to: "/app/hardware", icon: LuServer, label: "Hardware" },
   { to: "/app/compare", icon: LuGauge, label: "Benchmarks" },
-  { to: "/app/copilot", icon: LuLibrary, label: "Knowledge Copilot" },
+  { to: "/app/copilot", icon: LuLibrary, label: "Q-Studio Copilot" },
 ];
 const ADMIN = [
   { to: "/app/workspace", icon: LuUsers, label: "Workspace" },
   { to: "/app/billing", icon: LuCreditCard, label: "Plan & billing" },
   { to: "/app/settings", icon: LuSettings, label: "Settings" },
 ];
+const visibleNav = NAV.filter(item => !desktop || item.to !== "/app/hardware");
+const visibleAdmin = ADMIN.filter(item => !desktop || item.to === "/app/settings");
 
 function safeGet(k: string) { try { return localStorage.getItem(k); } catch { return null; } }
 
@@ -52,7 +57,7 @@ const ROUTES: [string, (p: any) => React.ReactNode][] = [
   ["/app/projects", () => <Projects />],
   ["/app/editor", () => <RecentRedirect kind="editor" />],
   ["/app/designer", () => <RecentRedirect kind="designer" />],
-  ["/app/projects/:pid/jobs/:jid", (p) => <JobResults projectId={p.pid} jobId={p.jid} />],
+  ["/app/projects/:pid/jobs/:jid", (p) => <JobResults key={p.jid} projectId={p.pid} jobId={p.jid} />],
   ["/app/projects/:pid/:tab", (p) => <ProjectWorkspace projectId={p.pid} tab={p.tab} />],
   ["/app/projects/:pid", (p) => <ProjectWorkspace projectId={p.pid} tab="code" />],
   ["/app/circuits/:cid", (p) => <CircuitDesigner circuitId={p.cid} />],
@@ -74,7 +79,7 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
   const nav = useNavigate(); const s = useSession(); const [q, setQ] = useState(""); const [projects, setProjects] = useState<any[]>([]); const [sel, setSel] = useState(0);
   useEffect(() => { if (s.workspace) get("/projects", { workspace_id: s.workspace.id, limit: 200 }).then((r) => setProjects(r.projects)).catch(() => undefined); }, [s.workspace?.id]);
   const items = useMemo(() => {
-    const cmds = [...NAV, ...ADMIN].map((n) => ({ label: `Go to ${n.label}`, hint: "Navigate", run: () => nav(n.to) }));
+    const cmds = [...visibleNav, ...visibleAdmin].map((n) => ({ label: `Go to ${n.label}`, hint: "Navigate", run: () => nav(n.to) }));
     cmds.push({ label: "Toggle light / dark theme", hint: "Appearance", run: () => s.setTheme(s.theme === "dark" ? "light" : "dark") });
     cmds.push({ label: "Create project", hint: "Projects", run: () => nav("/app/projects?new=1") });
     const ps = projects.map((p) => ({ label: p.name, hint: `Project · ${p.framework}`, run: () => nav(`/app/projects/${p.id}`) }));
@@ -96,6 +101,8 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
 export function AppShell() {
   const { loc, navigate } = useRouter(); const s = useSession();
   const [collapsed, setCollapsed] = useState(safeGet("qs-sidebar") === "collapsed");
+  useEffect(() => { if (desktop?.copilot) noteNavigation(`${s.user?.id || 'local'}:${s.workspace?.id || 'default'}`,loc.path); }, [loc.path,s.user?.id,s.workspace?.id]);
+  const [copilotDock, setCopilotDock] = useState(false);
   const [palette, setPalette] = useState(false); const [menu, setMenu] = useState(false); const [unread, setUnread] = useState(0); const [health, setHealth] = useState<any>(null);
   const poll = () => get("/notifications", { unread: 1, limit: 1 }).then((r) => setUnread(r.unread)).catch(() => undefined);
   useEffect(() => { poll(); fetch("/readyz").then((r) => r.json()).then(setHealth).catch(() => setHealth({ status: "unavailable" })); }, []);
@@ -110,6 +117,10 @@ export function AppShell() {
   }, []);
   let page: React.ReactNode = <div className="page"><h1>Not found</h1></div>;
   for (const [p, render] of ROUTES) { const m = match(p, loc.path); if (m) { page = render(m); break; } }
+  if (desktop && /^\/app\/settings(?:\/|$)/.test(loc.path)) page = <DesktopSettings />;
+  if (desktop && ["/app/hardware", "/app/billing", "/app/workspace"].includes(loc.path)) {
+    page = <div className="page"><h1>Available in Web Studio</h1><p>This feature needs a hosted workspace.</p></div>;
+  }
   const fullBleed = /^\/app\/(projects\/[^/]+(\/(code|circuits))?$|circuits\/)/.test(loc.path) && !/\/jobs\//.test(loc.path);
   const active = (to: string, exact?: boolean) => exact ? loc.path === to : loc.path === to || loc.path.startsWith(to + "/");
   return <div className={`shell ${collapsed ? "collapsed" : ""}`}>
@@ -129,18 +140,18 @@ export function AppShell() {
           <span style={{ width: 22, height: 22, borderRadius: "50%", background: "var(--elevated)", border: "1px solid var(--border)", display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 11 }}>
             {(s.user?.display_name || "?").slice(0, 1).toUpperCase()}</span><span className="truncate" style={{ maxWidth: 120 }}>{s.user?.display_name}</span></button>
         {menu && <div className="menu" role="menu" style={{ right: 0, top: 40 }} onMouseLeave={() => setMenu(false)}>
-          <div className="meta" style={{ padding: "6px 10px" }}>{s.user?.email}</div>
+          {!desktop && <div className="meta" style={{ padding: "6px 10px" }}>{s.user?.email}</div>}
           <button role="menuitem" onClick={() => { setMenu(false); navigate("/app/settings"); }}><LuSettings size={14} />Settings</button>
-          <button role="menuitem" onClick={() => { setMenu(false); navigate("/app/billing"); }}><LuCreditCard size={14} />Plan & billing</button>
-          <button role="menuitem" onClick={async () => { await post("/auth/logout").catch(() => undefined); await s.refresh(); navigate("/login"); }}><LuLogOut size={14} />Sign out</button>
+          {!desktop && <><button role="menuitem" onClick={() => { setMenu(false); navigate("/app/billing"); }}><LuCreditCard size={14} />Plan & billing</button>
+          <button role="menuitem" onClick={async () => { await post("/auth/logout").catch(() => undefined); await s.refresh(); navigate("/login"); }}><LuLogOut size={14} />Sign out</button></>}
         </div>}
       </div>
     </header>
     <nav className="sidebar" aria-label="Main navigation">
       <div className="section">Workspace</div>
-      {NAV.map((n) => <Link key={n.to} to={n.to} className={`navlink ${active(n.to, n.exact) ? "active" : ""}`} aria-current={active(n.to, n.exact) ? "page" : undefined} title={n.label}><n.icon size={17} /><span>{n.label}</span></Link>)}
+      {visibleNav.map((n) => <Link key={n.to} to={n.to} className={`navlink ${active(n.to, n.exact) ? "active" : ""}`} aria-current={active(n.to, n.exact) ? "page" : undefined} title={n.label}><n.icon size={17} /><span>{n.label}</span></Link>)}
       <div className="section">Administration</div>
-      {ADMIN.map((n) => <Link key={n.to} to={n.to} className={`navlink ${active(n.to) ? "active" : ""}`} title={n.label}><n.icon size={17} /><span>{n.label}</span></Link>)}
+      {visibleAdmin.map((n) => <Link key={n.to} to={n.to} className={`navlink ${active(n.to) ? "active" : ""}`} title={n.label}><n.icon size={17} /><span>{n.label}</span></Link>)}
     </nav>
     <main className="main" style={fullBleed ? { overflow: "hidden" } : undefined}>{page}</main>
     <footer className="statusbar" aria-label="Status">
@@ -148,8 +159,10 @@ export function AppShell() {
       <span>engine qstudio-native 1.0.0</span>
       <span className="sep" />
       <span>{health ? (health.status === "ready" ? `● API ready · schema v${health.schema_version}` : "○ API unavailable") : "…"}</span>
-      <span>env {s.features?.environment}</span><span>Q-Studio 1.0.0</span>
+      <span>env {s.features?.environment}</span><span>{desktop ? "Q-Studio Desktop 1.1.1" : "Q-Studio 1.0.0"}</span>
     </footer>
+    {desktop?.copilot && <><button className="btn sm" style={{position:"fixed",right:20,bottom:36,zIndex:80}} onClick={() => setCopilotDock(!copilotDock)} aria-expanded={copilotDock}>{copilotDock ? "Close Copilot" : "Open Copilot"}</button>
+      <aside aria-label="Session Copilot" style={{display:copilotDock ? "block":"none",position:"fixed",right:16,top:60,bottom:82,width:"min(560px, calc(100vw - 32px))",overflowY:"auto",zIndex:79,background:"var(--bg)",border:"1px solid var(--border)",borderRadius:8,boxShadow:"0 12px 40px #0007",padding:12}}><RunCopilot logs={[]} /></aside></>}
     {palette && <CommandPalette onClose={() => setPalette(false)} />}
   </div>;
 }

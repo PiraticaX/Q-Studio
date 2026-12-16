@@ -19,7 +19,7 @@ from ..services.events import activity, audit, notify
 from ..services.storage import sha256
 from ..services.templates import TEMPLATES, template_files
 
-TEXT_EXT = {".py", ".qasm", ".md", ".txt", ".json", ".csv", ".toml", ".yaml", ".yml", ".ipynb", ".cfg", ".ini", ".lock", ".log"}
+TEXT_EXT = {".xyz", ".smi", ".smiles", ".py", ".qasm", ".md", ".txt", ".json", ".csv", ".toml", ".yaml", ".yml", ".ipynb", ".cfg", ".ini", ".lock", ".log"}
 BINARY_EXT = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".svg": "image/svg+xml", ".pdf": "application/pdf",
               ".npz": "application/octet-stream", ".parquet": "application/octet-stream"}
 MIME = {".py": "text/x-python", ".qasm": "text/x-qasm", ".md": "text/markdown", ".json": "application/json",

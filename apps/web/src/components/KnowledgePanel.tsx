@@ -209,13 +209,8 @@ export function KnowledgeView({ context, chips, workspaceId, initialArticle }: {
     </div></div>;
 }
 
-export function KnowledgeButton({ context, kind, workspaceId, label = "Knowledge Copilot" }: { context: KContext; kind: keyof typeof CHIPS | (keyof typeof CHIPS)[]; workspaceId?: string; label?: string }) {
-  const [open, setOpen] = useState(false);
-  const kinds = Array.isArray(kind) ? kind : [kind];
-  return <><Button icon={<LuLibrary size={14} />} onClick={() => setOpen(true)}>{label}</Button>
-    {open && <Modal wide title={<span className="row">Knowledge Copilot <Badge tone="ok">Local knowledge only</Badge></span>} onClose={() => setOpen(false)}>
-      <div className="stack lg"><div className="meta">Verified guidance from Q-Studio knowledge and your selected work.</div>
-        <KnowledgeView context={context} chips={kinds.flatMap((k) => CHIPS[k])} workspaceId={workspaceId} /></div></Modal>}</>;
+export function KnowledgeButton({ context, label = "Q-Studio Copilot" }: { context: KContext; kind: keyof typeof CHIPS | (keyof typeof CHIPS)[]; workspaceId?: string; label?: string }) {
+  return <Link className="btn" to={context.job_id ? `/app/copilot?run=${encodeURIComponent(context.job_id)}` : "/app/copilot"}>{label === "Knowledge" || label === "Explain" ? "Q-Studio Copilot" : label}</Link>;
 }
 
 export function LocalChat() {

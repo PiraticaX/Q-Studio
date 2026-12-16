@@ -47,6 +47,7 @@ if (watch) {
 } else {
   const r = await esbuild.build(options);
   writeHtml(r.metafile);
+  await import("./build-site.mjs");
   const size = Object.entries(r.metafile.outputs).filter(([k]) => k.endsWith(".js") || k.endsWith(".css")).map(([k, v]) => `${k.split("/").pop()} ${(v.bytes / 1024).toFixed(0)} KB`);
   console.log("built", size.join(", "));
 }

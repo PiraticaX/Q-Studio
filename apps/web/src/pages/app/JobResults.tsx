@@ -1,14 +1,17 @@
 // Visualisation studio for one execution: outcomes, circuit, Bloch / Q-sphere / statevector /
 // density matrix, entanglement metrics, optimisation curves, logs and provenance.
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { LuDownload, LuRotateCcw, LuSquare, LuDatabase, LuFileText } from "react-icons/lu";
 import { download, get, post, fmtDate } from "../../lib/api";
 import { Link, useNavigate } from "../../lib/router";
-import { Badge, Button, Confirm, Empty, ErrorNotice, FidelityBadge, Notice, Panel, SkeletonRows, Spinner, StatusBadge, Tabs, useAsync, useInterval, useToast } from "../../components/ui";
+import { Badge, Button, Confirm, Empty, ErrorNotice, FidelityBadge, Field, Notice, Panel, SkeletonRows, Spinner, StatusBadge, Tabs, useAsync, useInterval, useToast } from "../../components/ui";
 import { BlochSphere, DensityView, Histogram, QSphere, StatevectorTable } from "../../viz/quantum";
 import { BarChart, LineChart, Heatmap } from "../../viz/charts";
 import { CircuitView } from "../../circuit/CircuitView";
-import { KnowledgeButton } from "../../components/KnowledgePanel";
+import { MoleculeViewer, validStructures } from "../../components/MoleculeViewer";
+import { useSession } from "../../lib/session";
+import { followRun } from "../../lib/copilotSession";
+import { RunCopilot } from "./Copilot";
 import { fromQsir } from "../../circuit/model";
 
 const TERMINAL = ["succeeded", "failed", "cancelled", "timed_out", "unknown"];
@@ -22,14 +25,20 @@ const EVENT_LABEL: Record<string, string> = {
 };
 
 export function JobResults({ projectId, jobId }: { projectId: string; jobId: string }) {
-  const toast = useToast(); const nav = useNavigate();
+  const toast = useToast(); const nav = useNavigate(); const session = useSession();
   const job = useAsync(() => get(`/jobs/${jobId}`), [jobId]);
   const [res, setRes] = useState<any>(null); const [resErr, setResErr] = useState<any>(null);
   const [tab, setTab] = useState("overview"); const [confirmRerun, setConfirmRerun] = useState(false); const [retrying, setRetrying] = useState(false);
+  const [copilot, setCopilot] = useState(false);
+  const [moleculeRow, setMoleculeRow] = useState<number>();
+  const runJob = job.data?.job;
+  const structures = useMemo(() => runJob ? validStructures(runJob, res) : [], [runJob, res]);
   const done = job.data && TERMINAL.includes(job.data.job.status);
   useInterval(() => job.reload(), job.data && !done ? 800 : null);
-  useEffect(() => { if (job.data?.job.status === "succeeded" && !res) get(`/jobs/${jobId}/result`).then((r) => setRes(r.result), setResErr); }, [job.data?.job.status]);
+  useEffect(() => {setRes(null);setResErr(null);setTab("overview");}, [jobId]);
+  useEffect(() => {let live=true;if (runJob?.id === jobId && runJob.status === "succeeded") get(`/jobs/${jobId}/result`).then(r=>{if(live)setRes(r.result);},error=>{if(live)setResErr(error);});return()=>{live=false;};}, [jobId,runJob?.id,runJob?.status]);
   const logs = useAsync(() => get(`/jobs/${jobId}/logs`), [jobId, done]);
+  useEffect(() => { if (runJob) followRun(`${session.user?.id || 'local'}:${session.workspace?.id || 'default'}`, {j:runJob,res,logs:logs.data?.logs ?? []}); }, [runJob,res,logs.data,session.user?.id,session.workspace?.id]);
   if (job.loading && !job.data) return <div className="page"><SkeletonRows n={6} /></div>;
   if (job.error) return <div className="page"><ErrorNotice error={job.error} /></div>;
   const j = job.data.job; const r = res?.result; const variational = res?.variational;
@@ -45,6 +54,7 @@ export function JobResults({ projectId, jobId }: { projectId: string; jobId: str
   if (r?.density_matrix) tabs.push({ id: "density", label: "Density matrix" });
   if (r?.entanglement && r.num_qubits >= 2 && r.state_available) tabs.push({ id: "entanglement", label: "Entanglement" });
   if (variational) tabs.push({ id: "optimisation", label: variational.dataset ? "Training" : "Optimisation" });
+  if (structures.length) tabs.push({ id: "molecule", label: "Molecule" });
   tabs.push({ id: "logs", label: "Logs" }, { id: "provenance", label: "Provenance" });
 
   return <div className="page">
@@ -60,7 +70,7 @@ export function JobResults({ projectId, jobId }: { projectId: string; jobId: str
           <Button icon={<LuDatabase size={14} />} onClick={async () => { try { await post(`/projects/${projectId}/datasets/from-job`, { job_id: jobId }); toast("ok", "Saved as dataset"); } catch (e: any) { toast("err", e.message); } }}>Save as dataset</Button>
           <ExportButtons r={r} exp={exp} /></>}
         <Button icon={<LuFileText size={14} />} onClick={() => exp("logs")}>Logs</Button>
-        <KnowledgeButton kind={j.status === "succeeded" ? ["result", "job"] : ["job"]} context={{ job_id: j.id }} /></div></div>
+        <Button onClick={() => setCopilot(!copilot)}>{copilot ? "Hide Copilot" : "Q-Studio Copilot"}</Button></div></div>
 
     {!done && <Panel><Spinner label={hw ? `Job ${j.status}${j.raw_status ? ` · provider reports ${j.raw_status}` : ""}… status is checked periodically; you can leave this page` : `Job ${j.status}… live status updates every second`} /></Panel>}
     {j.result_state === "retrieval_failed" && j.status === "unknown" && <div style={{ marginBottom: 12 }}><Notice tone="warn"><div className="stack">
@@ -70,9 +80,11 @@ export function JobResults({ projectId, jobId }: { projectId: string; jobId: str
     {j.status !== "succeeded" && done && <Notice tone={j.status === "cancelled" ? "warn" : "err"}><b>{j.status.replace("_", " ")}</b>{j.error_code ? ` (${j.error_code})` : ""}: {j.error_message}
       {j.conversion?.unsupported?.length > 0 && <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>{j.conversion.unsupported.map((u: any, i: number) => <li key={i}>line {u.line}: {u.construct} — {u.reason}</li>)}</ul>}</Notice>}
     <ErrorNotice error={resErr} />
+    {copilot && <RunCopilot key={jobId} j={j} res={res} logs={logs.data?.logs ?? []} openTab={tab => { if (tabs.some(t => t.id === tab)) setTab(tab); }} />}
+    {!done && structures.length > 0 && <MoleculeViewer structures={structures} />}
     {done && <div className="stack lg" style={{ marginTop: 16 }}>
       <Tabs value={tab} onChange={setTab} tabs={tabs} />
-      {tab === "overview" && <Overview j={j} res={res} />}
+      {tab === "overview" && <Overview j={j} res={res} openMolecule={row => {setMoleculeRow(row); setTab("molecule");}} />}
       {tab === "circuit" && res?.circuit && <Panel title={res.circuit.name}><div style={{ overflowX: "auto" }}><CircuitView c={fromQsir(res.circuit)} exportName={`circuit-${j.id.slice(0, 8)}`} /></div></Panel>}
       {tab === "bloch" && <Panel><BlochSphere states={r.qubit_states} />{r.dynamic_circuit && <Notice>Dynamic circuit — no single final state.</Notice>}</Panel>}
       {tab === "qsphere" && <Panel><QSphere data={r.qsphere} n={r.num_qubits} /></Panel>}
@@ -80,6 +92,7 @@ export function JobResults({ projectId, jobId }: { projectId: string; jobId: str
       {tab === "density" && <Panel title="Density matrix">{r.method === "statevector" && <div style={{ marginBottom: 8 }}><Notice>Pure-state simulation: ρ = |ψ⟩⟨ψ|.</Notice></div>}<DensityView rho={r.density_matrix} diagnostics={r.density_diagnostics} n={r.num_qubits} /></Panel>}
       {tab === "entanglement" && <Entanglement r={r} />}
       {tab === "optimisation" && <Optimisation v={variational} />}
+      {tab === "molecule" && <MoleculeViewer key={moleculeRow ?? "all"} structures={structures} selectedRow={moleculeRow} />}
       {tab === "logs" && <Panel title="Execution log"><div className="console" style={{ maxHeight: 520, borderRadius: 6 }}>{logs.data?.logs.length ? logs.data.logs.map((l: any) => <div key={l.id} className={l.stream}>{l.line}</div>) : <span className="system">No log output.</span>}</div></Panel>}
       {tab === "provenance" && <Provenance j={j} res={res} />}
     </div>}
@@ -100,14 +113,16 @@ function ExportButtons({ r, exp }: { r: any; exp: (f: string) => void }) {
       <button onClick={() => exp("pdf")}>Scientific report (PDF)</button></div>}</div>;
 }
 
-function Overview({ j, res }: { j: any; res: any }) {
+function Overview({ j, res, openMolecule }: { j: any; res: any; openMolecule: (row: number) => void }) {
   const r = res?.result;
   if (res?.native) return <Panel title="Native execution"><Notice>The program ran natively in the sandbox. Its output is in the Logs tab. Q-Studio does not infer circuits or states from arbitrary native programs.</Notice></Panel>;
   if (!r && !res?.variational) return <Empty title="No result payload" />;
   return <div className="grid" style={{ gridTemplateColumns: "minmax(0, 2fr) minmax(280px, 1fr)" }}>
     <div className="stack lg">
-      {r && <Panel title="Measurement outcomes"><Histogram counts={r.counts} probabilities={r.probabilities || r.provider_probabilities} probabilitySource={r.provider_probabilities ? "provider" : "simulator"} /></Panel>}
-      {res?.analysis && <Panel title="Algorithm analysis"><Analysis a={res.analysis} /></Panel>}
+      {res?.analysis?.schema === "qstudio.esol/1" && <ESOLResult result={res.analysis} openMolecule={openMolecule} />}
+      {res?.analysis?.schema === "qstudio.portfolio225/1" && <PortfolioResult result={res.analysis} />}
+      {r && res?.analysis?.schema !== "qstudio.esol/1" && <Panel title="Measurement outcomes"><Histogram counts={r.counts} probabilities={r.probabilities || r.provider_probabilities} probabilitySource={r.provider_probabilities ? "provider" : "simulator"} /></Panel>}
+      {res?.analysis && !["qstudio.portfolio225/1", "qstudio.esol/1"].includes(res.analysis.schema) && <Panel title="Algorithm analysis"><Analysis a={res.analysis} /></Panel>}
       {r?.observables && <Panel title="Expectation values"><table className="table"><thead><tr><th>Observable</th><th>Kind</th><th className="num">Value</th><th>Source line</th></tr></thead>
         <tbody>{r.observables.map((o: any, i: number) => <tr key={i}><td className="mono">{o.observable}</td><td>{o.kind}</td><td className="num">{o.value != null ? o.value.toFixed(8) : "—"}</td><td className="num">{o.line ?? ""}</td></tr>)}</tbody></table>
         <div className="meta">Exact values from the simulator state (not estimated from shots).</div></Panel>}
@@ -128,6 +143,77 @@ function Overview({ j, res }: { j: any; res: any }) {
         {res.conversion.unsupported.map((u: any, i: number) => <div key={i} className="notice warn">line {u.line}: {u.construct}</div>)}</div></Panel>}
       {r?.warnings?.length > 0 && <Panel title="Warnings">{r.warnings.map((w: any, i: number) => <div key={i} className="meta">• {w.message}</div>)}</Panel>}
     </div></div>;
+}
+
+type SolubilityPrediction = {
+  row: number; name: string; smiles: string; family: string; measured: number;
+  classical: number; quantum: number; png: string | null;
+};
+type SolubilityResult = {
+  train_count: number; test_count: number; train_families: number; test_families: number;
+  quantum: { mae: number; rmse: number }; classical: { mae: number; rmse: number };
+  predictions: SolubilityPrediction[];
+};
+
+function ESOLResult({ result: r, openMolecule }: { result: SolubilityResult; openMolecule: (row: number) => void }) {
+  const [model, setModel] = useState<"classical" | "quantum">("classical");
+  const ranked = [...r.predictions].sort((a, b) => b[model] - a[model]).slice(0, 10);
+  const values = r.predictions.flatMap(m => [m.measured, m[model]]);
+  const lo = Math.floor(Math.min(...values)), hi = Math.ceil(Math.max(...values));
+  const scale = (x: number) => 38 + 244 * (x - lo) / Math.max(1, hi - lo);
+  return <>
+    <Panel title="Held-out solubility results"><div className="stack">
+      <p>{r.train_count.toLocaleString()} training compounds in {r.train_families} families · {r.test_count} test compounds in {r.test_families} held-out families</p>
+      <table className="table"><thead><tr><th>Model</th><th>MAE</th><th>RMSE</th></tr></thead><tbody>
+        <tr><td>Classical RBF kernel</td><td>{r.classical.mae.toFixed(3)}</td><td>{r.classical.rmse.toFixed(3)}</td></tr>
+        <tr><td>Quantum fidelity kernel</td><td>{r.quantum.mae.toFixed(3)}</td><td>{r.quantum.rmse.toFixed(3)}</td></tr>
+      </tbody></table>
+      <p className="meta">Errors are in log₁₀(mol/L). Lower error indicates a closer match to the measurements.</p>
+      <Field label="Prediction model" htmlFor="esol-model"><select id="esol-model" className="select" value={model} onChange={e => setModel(e.target.value as typeof model)}>
+        <option value="classical">Classical RBF kernel</option><option value="quantum">Quantum fidelity kernel</option>
+      </select></Field>
+      <svg role="img" aria-label={`Measured versus predicted water solubility, ${model} kernel`} viewBox="0 0 316 316" style={{ width: "100%", maxWidth: 440 }}>
+        <path d="M38 34V278H282" stroke="var(--text)" fill="none" />
+        <path d="M38 278L282 34" stroke="var(--border)" strokeDasharray="4 4" />
+        {r.predictions.map(m => <circle key={m.row} r="2.5" cx={scale(m.measured)} cy={312 - scale(m[model])} fill="var(--accent)" opacity=".66">
+          <title>{m.name} · measured {m.measured.toFixed(2)} · predicted {m[model].toFixed(2)}</title></circle>)}
+        <g fill="currentColor" fontSize="10"><text x="38" y="291">{lo}</text><text x="272" y="291">{hi}</text>
+          <text x="22" y="278">{lo}</text><text x="22" y="38">{hi}</text>
+          <text x="105" y="305">Measured log₁₀(mol/L)</text><text x="38" y="20">Predicted log₁₀(mol/L)</text></g>
+      </svg>
+      <h4>Ten highest predicted solubilities in the test set</h4>
+      <div style={{ overflowX: "auto" }}><table className="table"><thead><tr><th>Compound</th><th>Predicted</th><th>Measured</th></tr></thead>
+        <tbody>{ranked.map(m => <tr key={m.row}><td><Button size="sm" onClick={() => openMolecule(m.row)}>{m.name}</Button></td><td>{m[model].toFixed(2)}</td><td>{m.measured.toFixed(2)}</td></tr>)}</tbody></table></div>
+    </div></Panel>
+  </>;
+}
+
+function PortfolioResult({ result: p }: { result: any }) {
+  const number = (value: number | null) => value == null ? "Unavailable" : value.toFixed(4);
+  const rate = (count: number) => `${count.toLocaleString()} / ${p.shots.toLocaleString()} (${(100 * count / p.shots).toFixed(2)}%)`;
+  return <Panel title="Nikkei 225 portfolio comparison"><div className="stack">
+    <p className="meta">Objective in scaled basis-point units. Lower scores are better. Asset IDs are OR-Library row numbers.</p>
+    <table className="table"><tbody>
+      <tr><th scope="row">Starting portfolio</th><td className="num">{number(p.initial_objective)}</td></tr>
+      <tr><th scope="row">Best feasible simulator sample</th><td className="num">{number(p.best_objective)}</td></tr>
+      <tr><th scope="row">Exact 12-swap shortlist optimum</th><td className="num">{number(p.shortlist_objective)}</td></tr>
+      <tr><th scope="row">225-asset classical {p.classical.optimal ? "optimum" : "incumbent"}</th><td className="num">{number(p.classical.objective)}</td></tr>
+      <tr><th scope="row">Classical lower bound</th><td className="num">{number(p.classical.lower_bound)}</td></tr>
+      <tr><th scope="row">Classical absolute gap</th><td className="num">{number(p.classical.absolute_gap)}</td></tr>
+      <tr><th scope="row">Feasible shots</th><td className="num">{rate(p.feasible_shots)}</td></tr>
+      <tr><th scope="row">Shots matching the shortlist optimum</th><td className="num">{rate(p.optimal_shots)}</td></tr>
+    </tbody></table>
+    <p className="meta">Classical solver budget {p.classical.time_budget_seconds}s. A nonzero or unavailable gap leaves full-universe optimality unproven.</p>
+    {p.best_bitstring == null ? <Notice tone="warn">This run produced no feasible samples.</Notice> : <>
+      <b>Best measured portfolio <span className="mono">{p.best_bitstring}</span></b>
+      {p.trades.length ? <table className="table"><thead><tr><th>Sell asset</th><th>Buy asset</th></tr></thead>
+        <tbody>{p.trades.map((trade: { sell: number; buy: number }) => <tr key={trade.sell}><td>{trade.sell}</td><td>{trade.buy}</td></tr>)}</tbody></table> :
+        <p>The best sample keeps the starting holdings.</p>}
+      <p><b>Sampled holdings</b> {p.best_holdings.join(", ")}</p>
+    </>}
+    <p><b>Classical holdings</b> {p.classical.holdings.join(", ")}</p>
+    <p className="meta">Equal weight {(p.weight * 100).toFixed(2)}% per holding · maximum {p.max_swaps} swaps</p>
+  </div></Panel>;
 }
 
 function HardwareSummary({ j, r }: { j: any; r: any }) {
@@ -172,8 +258,13 @@ function Entanglement({ r }: { r: any }) {
 }
 
 function Optimisation({ v }: { v: any }) {
+  const history = Array.isArray(v.history) ? v.history : [];
+  if (v.kernel_matrix) return <div className="stack lg"><Panel title="Fidelity kernel"><p className="meta">Showing the first {Math.min(64,v.kernel_matrix.length)} samples; the full matrix is preserved in the JSON export.</p><Heatmap matrix={v.kernel_matrix.slice(0,64).map((r:number[])=>r.slice(0,64))} rowLabels={v.kernel_matrix.slice(0,64).map((_:any,i:number)=>String(i+1))} colLabels={v.kernel_matrix.slice(0,64).map((_:any,i:number)=>String(i+1))} cell={Math.max(3,Math.min(30,400/v.kernel_matrix.length))} format=".2f" /></Panel><Panel title="Held-out classification"><Analysis a={{train_accuracy:v.train_accuracy,test_accuracy:v.test_accuracy,regularization:v.regularization,kernel:v.kernel,note:v.note}} /><table className="table"><thead><tr><th>Sample</th><th>Prediction</th><th>Actual</th><th>Decision score</th></tr></thead><tbody>{v.predictions?.map((p: number,i: number)=><tr key={i}><td>{i+1}</td><td>{p}</td><td>{v.test_labels?.[i] ?? "—"}</td><td>{v.decision_scores?.[i]?.toFixed(5) ?? "—"}</td></tr>)}</tbody></table></Panel></div>;
+  if (v.dataset && !v.dataset.points) return <div className="stack lg"><Panel><LineChart title="Training loss" xLabel="Epoch" yLabel="Loss" series={[{name:"loss",primary:true,points:history.map((x:any)=>({x:x.epoch,y:x.loss}))}]} /></Panel><Panel><LineChart title="Held-out and training accuracy" xLabel="Epoch" yLabel="Accuracy" series={[{name:"train",points:history.map((x:any)=>({x:x.epoch,y:x.train_accuracy}))},{name:"test",primary:true,points:history.map((x:any)=>({x:x.epoch,y:x.test_accuracy}))}]} /></Panel><Panel title="Model"><Analysis a={{model:v.model,hidden_units:v.hidden_units,initial_loss:v.initial_loss,final:v.final,seed:v.seed,note:v.note}} /></Panel></div>;
+  if (history[0]?.temperature !== undefined) return <div className="stack lg"><Panel><LineChart title="Annealing cut objective" xLabel="Step" yLabel="Weighted cut (higher is better)" series={[{name:"current",points:history.map((h:any)=>({x:h.step,y:h.objective}))},...(history.some((h:any)=>h.best_objective !== undefined) ? [{name:"best",primary:true,points:history.map((h:any)=>({x:h.step,y:h.best_objective}))}] : [])]} /></Panel><Panel><LineChart title="Cooling schedule" xLabel="Step" yLabel="Temperature" series={[{name:"temperature",primary:true,points:history.map((h:any)=>({x:h.step,y:h.temperature}))}]} /></Panel><Panel title="Best observed solution"><Analysis a={{best_bitstring:v.best_bitstring,best_cut:v.best_cut,method:v.method,note:v.note}} /></Panel></div>;
+  if (history[0]?.trash_probability !== undefined) return <Panel><LineChart title="Autoencoder trash population" xLabel="Evaluation" yLabel="P(trash = 1)" series={[{name:"loss",primary:true,points:history.map((h:any)=>({x:h.iteration,y:h.trash_probability}))}]} /></Panel>;
   if (v.dataset) {
-    const h = v.history;
+    const h = history;
     return <div className="stack lg"><div className="grid c2">
       <Panel><LineChart title="Training loss (MSE)" xLabel="Epoch" yLabel="Loss" series={[{ name: "loss", primary: true, points: h.map((x: any) => ({ x: x.epoch, y: x.loss })) }]} /></Panel>
       <Panel><LineChart title="Accuracy" xLabel="Epoch" yLabel="Accuracy" series={[{ name: "train", points: h.map((x: any) => ({ x: x.epoch, y: x.train_accuracy })) }, { name: "test", primary: true, points: h.map((x: any) => ({ x: x.epoch, y: x.test_accuracy })) }]} /></Panel></div>
@@ -184,10 +275,10 @@ function Optimisation({ v }: { v: any }) {
         <Panel title="Test confusion matrix"><Heatmap matrix={[[v.confusion_matrix_test.tp, v.confusion_matrix_test.fn], [v.confusion_matrix_test.fp, v.confusion_matrix_test.tn]]} rowLabels={["actual +1", "actual −1"]} colLabels={["pred +1", "pred −1"]} format="d" cell={60} />
           <div className="meta">{v.note} Gradient: {v.gradient_method}; optimiser: {v.optimizer}.</div></Panel></div></div>;
   }
-  const key = v.history[0]?.energy !== undefined ? "energy" : "expected_cut";
+  const key = history[0]?.energy !== undefined ? "energy" : "expected_cut";
   return <div className="stack lg"><Panel><LineChart title="Optimiser convergence" xLabel="Objective evaluation" yLabel={key === "energy" ? "Energy (Hartree)" : "Expected cut"}
-    series={[{ name: key, primary: true, points: v.history.map((x: any) => ({ x: x.iteration, y: x[key] })) }]}
-    refLine={key === "energy" ? { y: v.exact_ground_energy, label: `exact ${v.exact_ground_energy.toFixed(6)}` } : { y: v.max_cut, label: `max cut ${v.max_cut}` }} /></Panel>
+    series={[{ name: key, primary: true, points: history.map((x: any) => ({ x: x.iteration, y: x[key] })) }]}
+    refLine={typeof v.exact_ground_energy === "number" ? {y:v.exact_ground_energy,label:`exact ${v.exact_ground_energy.toFixed(6)}`} : typeof (v.max_cut ?? v.max_weighted_cut) === "number" ? {y:v.max_cut ?? v.max_weighted_cut,label:"exact maximum cut"} : undefined} /></Panel>
     {v.note && <Notice>{v.note}</Notice>}
     {v.counts && <Panel title="Sampled cuts at optimal parameters"><Histogram counts={v.counts} /></Panel>}</div>;
 }

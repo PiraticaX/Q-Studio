@@ -1,9 +1,12 @@
 // Project workspace: IDE (explorer, tabbed editor, run configuration, console, live circuit preview)
 // plus project tabs for circuits, runs, experiments, plots, datasets, activity and settings.
+import { desktop } from "../../lib/desktop";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { isValidSmiles } from "../../components/MoleculeViewer";
 import { LuFile, LuFilePlus, LuFolder, LuPlay, LuSave, LuSquare, LuTrash2, LuPencil, LuX, LuTerminal, LuTriangleAlert, LuWaypoints, LuDownload, LuCpu, LuUpload } from "react-icons/lu";
 import { del, download, get, post, put, ago, bytes, fmtDate } from "../../lib/api";
 import { Link, useNavigate } from "../../lib/router";
+import { followDocument, followRun } from "../../lib/copilotSession";
 import { useSession } from "../../lib/session";
 import { Badge, Button, Confirm, Empty, ErrorNotice, FidelityBadge, Field, Modal, Notice, Panel, SkeletonRows, Spinner, StatusBadge, Tabs, useAsync, useToast, Kbd } from "../../components/ui";
 import { CodeEditor, Diagnostic } from "../../components/CodeEditor";
@@ -63,12 +66,20 @@ function IDE({ project }: { project: any }) {
   const { data: filesData, reload: reloadFiles } = useAsync(() => get(`/projects/${project.id}/files`), [project.id]);
   const [open, setOpen] = useState<OpenFile[]>([]); const [active, setActive] = useState<string | null>(null);
   const [conv, setConv] = useState<any>(null); const [diag, setDiag] = useState<Diagnostic[]>([]);
+  const [structurePaths, setStructurePaths] = useState<string[]>([]);
+  useEffect(() => setStructurePaths([]), [project.id]);
+  const structureFiles: {path: string}[] = (filesData?.files || []).filter((f: {path: string}) => /\.(xyz|smi|smiles)$/i.test(f.path));
   const [cfg, setCfg] = useState({ backend: "statevector", shots: s.preferences?.default_shots || 1024, seed: "", noise: "none" });
   const [job, setJob] = useState<any>(null); const [logs, setLogs] = useState<any[]>([]); const [result, setResult] = useState<any>(null); const [runErr, setRunErr] = useState<any>(null);
   const [bottom, setBottom] = useState<"console" | "problems" | "environment">("console");
   const [newFile, setNewFile] = useState(false); const [renaming, setRenaming] = useState<string | null>(null); const [deleting, setDeleting] = useState<string | null>(null);
   const esRef = useRef<EventSource | null>(null);
   const cur = open.find((f) => f.path === active) || null;
+  useEffect(() => {
+    const key = `${s.user?.id || 'local'}:${s.workspace?.id || 'default'}`;
+    if (job) followRun(key, {j:job,res:result,logs});
+    else if (cur) followDocument(key, `${project.name} · ${cur.path} (editor, not an executed result)`, cur.content);
+  }, [job,result,logs,cur?.content,cur?.path,project.id,s.user?.id,s.workspace?.id]);
   const lang = cur ? LANG[ext(cur.path)] || "plaintext" : "python";
   const fw = lang === "openqasm" ? "openqasm" : (cur?.content.includes("pennylane") ? "pennylane" : cur?.content.includes("cirq") ? "cirq" : cur?.content.includes("qiskit") ? "qiskit" : project.framework);
 
@@ -128,12 +139,31 @@ function IDE({ project }: { project: any }) {
     if (!cur || !canRun) return;
     await save(cur.path); setRunErr(null); setResult(null); setBottom("console");
     try {
+      for (const path of structurePaths.filter(path => /\.(smi|smiles)$/i.test(path))) {
+        const { file } = await get(`/projects/${project.id}/file`, {path});
+        if (!isValidSmiles(file.content.trim())) throw new Error(`Invalid SMILES in ${path}. Save one valid molecular graph before linking it.`);
+      }
       const r = await post(`/projects/${project.id}/jobs`, {
         kind: native ? "native" : "source", source_path: cur.path, framework: lang === "openqasm" ? "openqasm" : native ? (fw === "openqasm" ? undefined : fw) : undefined,
+        structure_paths: structurePaths.filter(path => structureFiles.some(f => f.path === path)),
         backend: NOISE[cfg.noise] ? "density_matrix" : cfg.backend, shots: Number(cfg.shots), seed: cfg.seed === "" ? undefined : Number(cfg.seed), noise: NOISE[cfg.noise] || undefined,
       });
       setJob(r.job); follow(r.job.id);
     } catch (e: any) { setRunErr(e); if (e.details?.unsupported) setBottom("problems"); }
+  };
+
+  const libraryWorkflow = /^algorithm:/.test(project.template || "") && filesData?.files.some((f:any)=>f.path === "qstudio.algorithm.json");
+  const runLibraryWorkflow = async () => {
+    setRunErr(null);setResult(null);setBottom("console");
+    try {
+      const edited = open.find(f=>f.path === "qstudio.algorithm.json");
+      if (edited?.state === "dirty") await save(edited.path);
+      const {file} = await get(`/projects/${project.id}/file`, {path:"qstudio.algorithm.json"});
+      const workflow = JSON.parse(file.content);
+      if (workflow.schema !== "qstudio.algorithm/1" || `algorithm:${workflow.algorithm_id}` !== project.template) throw new Error("Invalid library workflow configuration");
+      const {job} = await post(`/projects/${project.id}/jobs`, {kind:"algorithm",algorithm_id:workflow.algorithm_id,algorithm_params:workflow.params,backend:"statevector",shots:Number(cfg.shots),seed:cfg.seed === "" ? undefined:Number(cfg.seed),experiment_name:project.name});
+      setJob(job);follow(job.id);
+    } catch(error) {setRunErr(error);}
   };
 
   const status = cur ? { saved: "Saved", saving: "Saving…", dirty: "Unsaved changes", conflict: "Conflict — reload to merge", error: "Save failed" }[cur.state] : "";
@@ -165,8 +195,9 @@ function IDE({ project }: { project: any }) {
         <button className="btn ghost icon" style={{ width: 18, height: 18 }} aria-label={`Close ${f.path}`} onClick={(e) => { e.stopPropagation(); if (f.content !== f.saved) save(f.path);
           setOpen((o) => o.filter((x) => x.path !== f.path)); if (active === f.path) setActive(open.find((x) => x.path !== f.path)?.path || null); }}><LuX size={11} /></button></div>)}</div>
       <div className="row wrap" style={{ padding: "6px 10px", borderBottom: "1px solid var(--border)", background: "var(--panel)", gap: 8 }}>
-        <Button size="sm" variant="primary" icon={<LuPlay size={13} />} disabled={!cur || !canRun || (job && !TERMINAL.includes(job.status))} onClick={() => run(false)} title="Static extraction → Q-Studio simulator (Ctrl+Enter)">Run</Button>
-        <Button size="sm" icon={<LuTerminal size={13} />} disabled={!cur || !canRun || lang !== "python" || (job && !TERMINAL.includes(job.status))} onClick={() => run(true)} title="Execute the Python file in the sandbox (requires the SDK in the worker image)">Run natively</Button>
+        <Button size="sm" variant="primary" icon={<LuPlay size={13} />} disabled={!cur || !canRun || (job && !TERMINAL.includes(job.status))} onClick={() => run(false)} title="Static extraction → Q-Studio simulator (Ctrl+Enter)">{libraryWorkflow ? "Run source preview" : "Run"}</Button>
+        {libraryWorkflow && <Button size="sm" variant="primary" disabled={!canRun || (job && !TERMINAL.includes(job.status))} onClick={runLibraryWorkflow}>Run library workflow</Button>}
+        {!desktop && <Button size="sm" icon={<LuTerminal size={13} />} disabled={!cur || !canRun || lang !== "python" || (job && !TERMINAL.includes(job.status))} onClick={() => run(true)} title="Execute the Python file in the sandbox (requires the SDK in the worker image)">Run natively</Button>}
         {job && !TERMINAL.includes(job.status) && <Button size="sm" variant="danger" icon={<LuSquare size={12} />} onClick={() => post(`/jobs/${job.id}/cancel`).catch((e) => toast("err", e.message))}>Cancel</Button>}
         <select className="select" style={{ width: 150, height: 28 }} aria-label="Simulator backend" value={cfg.backend} onChange={(e) => setCfg({ ...cfg, backend: e.target.value })} disabled={!!NOISE[cfg.noise]}>
           <option value="statevector">Statevector</option><option value="density_matrix">Density matrix</option></select>
@@ -181,6 +212,11 @@ function IDE({ project }: { project: any }) {
           setOpen((o) => o.map((x) => x.path === cur.path ? { ...x, revision: r.file.revision, saved: r.file.content, state: "dirty" } : x)); toast("info", "Remote revision loaded; your edits are kept. Save to overwrite."); }}>Resolve</Button>}
         <Button size="sm" variant="ghost" icon={<LuSave size={13} />} disabled={!cur || cur.content === cur.saved || !canEdit} onClick={() => save()}>Save</Button>
       </div>
+      {!!structureFiles.length && <details style={{padding: "6px 10px"}}><summary>Link molecule files to this run</summary>
+        <div className="row wrap">{structureFiles.map(f => <label key={f.path}><input type="checkbox" checked={structurePaths.includes(f.path)}
+          disabled={structurePaths.length >= 8 && !structurePaths.includes(f.path)}
+          onChange={e => setStructurePaths(prior => e.target.checked ? [...prior, f.path] : prior.filter(p => p !== f.path))} /> {f.path}</label>)}</div>
+      </details>}
       {cur ? <CodeEditor key={cur.path} value={cur.content} language={lang} framework={fw} diagnostics={diag} fontSize={s.preferences?.editor_font_size || 13} readOnly={!canEdit}
         onChange={(v) => setOpen((o) => o.map((x) => x.path === cur.path ? { ...x, content: v, state: x.state === "conflict" ? "conflict" : "dirty" } : x))}
         onSave={() => save()} onRun={() => run(false)} ariaLabel={`Editing ${cur.path}`} />
@@ -232,7 +268,7 @@ function IDE({ project }: { project: any }) {
       </Panel>
     </aside>
 
-    {newFile && <NameModal title="New file" initial="src/" hint="Allowed: .py .qasm .md .json .csv .txt .toml .yaml" onClose={() => setNewFile(false)} onSubmit={async (path) => {
+    {newFile && <NameModal title="New file" initial="src/" hint="Allowed: .py .qasm .md .json .csv .txt .toml .yaml .xyz .smi .smiles" onClose={() => setNewFile(false)} onSubmit={async (path) => {
       await put(`/projects/${project.id}/file`, { path, content: path.endsWith(".qasm") ? 'OPENQASM 2.0;\ninclude "qelib1.inc";\n' : "" }); reloadFiles(); openFile(path); }} />}
     {renaming && <NameModal title="Rename file" initial={renaming} onClose={() => setRenaming(null)} onSubmit={async (np) => {
       await post(`/projects/${project.id}/file/rename`, { new_path: np }, { path: renaming }); setOpen((o) => o.filter((x) => x.path !== renaming)); reloadFiles(); }} />}

@@ -249,7 +249,7 @@ def request_otp(ctx: Ctx):
 @api("POST", "/api/v1/auth/verify-otp", auth="none", body=OtpVerifyBody, rate="auth")
 def verify_otp(ctx: Ctx):
     with ctx.db.tx() as t:
-        row = t.fetchone("""SELECT a.*, u.* FROM auth_tokens a JOIN users u ON u.id = a.user_id
+        row = t.fetchone("""SELECT a.*, u.*, a.id AS auth_token_id FROM auth_tokens a JOIN users u ON u.id = a.user_id
                           WHERE lower(u.email) = lower($1) AND a.kind = 'email_otp' AND a.token_hash = $2
                           FOR UPDATE""", ctx.body.email, token_hash(ctx.body.code))
         now = dt.datetime.now(dt.timezone.utc)
@@ -257,7 +257,7 @@ def verify_otp(ctx: Ctx):
             raise ApiError(401, "invalid_otp", "The sign-in code is invalid or has expired")
         if row["status"] in ("suspended", "deactivated", "deleted", "deletion_pending"):
             raise ApiError(403, "account_inactive", f"This account is {row['status']}. Contact support.")
-        t.execute("UPDATE auth_tokens SET used_at = now() WHERE id = $1", row["id"])
+        t.execute("UPDATE auth_tokens SET used_at = now() WHERE id = $1", row["auth_token_id"])
         t.execute("""UPDATE users SET status = CASE WHEN status = 'unverified' THEN 'active' ELSE status END,
                      email_verified_at = coalesce(email_verified_at, now()), last_login_at = now(),
                      failed_logins = 0, locked_until = NULL WHERE id = $1""", row["user_id"])
