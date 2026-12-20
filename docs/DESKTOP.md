@@ -39,3 +39,13 @@ Leave the release manifest entries pending until target-system qualification, si
 ## Local Copilot and molecules
 
 See [Local Copilot and molecule views](LOCAL_COPILOT_AND_MOLECULES.md) for model installation, structure linking, factual evaluation and platform qualification.
+
+## Installer integrity — 1.1.2
+
+The 1.1.1 Mac DMG was found to contain an invalid app signature: `code has no resources but signature indicates they must be present`. Checksums alone did not detect this packaging defect. The 1.1.2 Mac packaging script assembles the complete bundle first, signs embedded native code and the final app, verifies every native binary and the resource seal, and verifies the generated DMG. A regression test changes a resource after signing and requires verification to reject it. Platform packagers now declare runtime resources once to avoid duplicate read-only copies and symlink collisions.
+
+`npm --prefix apps/desktop run package` creates an **internal ad-hoc signed** Apple Silicon candidate with `-internal.dmg` in its name. This repairs code integrity but does not establish publisher identity or Apple notarization. It must not be advertised as a Gatekeeper-approved public download. Do not remove quarantine attributes, disable Gatekeeper, or tell users to bypass system protections as a substitute for a qualified release.
+
+Public Mac mode requires an Apple Developer Program account, a valid Developer ID Application certificate/private key in the build keychain, and an authenticated `notarytool` keychain profile. Keep credentials in the keychain or secured CI secrets; never commit them. Set `QSTUDIO_PUBLIC_RELEASE=1`, `QSTUDIO_MAC_IDENTITY` to the Developer ID Application identity and `QSTUDIO_NOTARY_PROFILE` to its keychain profile. Missing inputs stop the build. Public mode requires Apple's Accepted result, stapling and Gatekeeper assessment for the app and DMG. A clean downloaded/quarantined-device test is still required before publishing. That public mode cannot be qualified on a machine without the account and identity.
+
+Windows candidates remain unsigned unless a separate Authenticode release pipeline is configured. Native Windows installation/launch/uninstall checks establish the tested behavior, not publisher trust, SmartScreen reputation or a guarantee for every computer. Preserve research data when updating or uninstalling.

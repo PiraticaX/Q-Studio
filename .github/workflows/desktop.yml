@@ -86,6 +86,21 @@ jobs:
         run: npm --prefix apps/desktop run package
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Verify DMG and installed Mac application
+        if: runner.os == 'macOS'
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          qstudio_dmg="$(find apps/desktop/dist-mac -name '*.dmg' -print -quit)"
+          test -n "$qstudio_dmg"
+          hdiutil verify "$qstudio_dmg"
+          qstudio_mount="$RUNNER_TEMP/qstudio-dmg"
+          mkdir -p "$qstudio_mount"
+          hdiutil attach -readonly -nobrowse -mountpoint "$qstudio_mount" "$qstudio_dmg"
+          trap 'hdiutil detach "$qstudio_mount" || true' EXIT
+          ditto "$qstudio_mount/Q-Studio.app" "$RUNNER_TEMP/Q-Studio-installed.app"
+          codesign --verify --deep --strict "$RUNNER_TEMP/Q-Studio-installed.app"
+          node apps/desktop/installed-smoke.cjs "$RUNNER_TEMP/Q-Studio-installed.app/Contents/MacOS/Q-Studio"
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-internal-${{ runner.os }}-${{ runner.arch }}
@@ -93,6 +108,7 @@ jobs:
             apps/desktop/dist-mac/*.dmg
             apps/desktop/dist-win/*-setup.exe
           if-no-files-found: error
+          compression-level: 0
   downloads:
     needs: qualify
     runs-on: ubuntu-latest

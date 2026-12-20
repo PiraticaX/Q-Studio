@@ -37,9 +37,12 @@ async function main(){
  execFileSync('hdiutil',['create','-volname','Q-Studio','-srcfolder',stage,'-format','UDZO','-ov',dmg],{stdio:'inherit'});
  execFileSync('hdiutil',['verify',dmg],{stdio:'inherit'});
  if(publicRelease){
+  execFileSync('codesign',['--force','--sign',identity,'--timestamp',dmg],{stdio:'inherit'});
+  execFileSync('codesign',['--verify','--strict',dmg],{stdio:'inherit'});
   notarize(dmg);
   execFileSync('xcrun',['stapler','staple',dmg],{stdio:'inherit'});
   execFileSync('xcrun',['stapler','validate',dmg],{stdio:'inherit'});
+  execFileSync('spctl',['--assess','--type','open','--context','context:primary-signature','--verbose=4',dmg],{stdio:'inherit'});
  }
  await fs.rm(stage,{recursive:true,force:true});
  console.log(publicRelease?'Notarized public candidate built; clean-device Gatekeeper qualification is still required.':'Internal ad-hoc signed candidate built. NOT notarized and NOT a Gatekeeper-approved public release.');
