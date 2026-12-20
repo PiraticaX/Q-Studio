@@ -28,12 +28,6 @@
       "local-models.json",
       "package.json"
     ],
-    "extraResources": [
-      {
-        "from": "runtime",
-        "to": "runtime"
-      }
-    ],
     "mac": {
       "target": [
         {

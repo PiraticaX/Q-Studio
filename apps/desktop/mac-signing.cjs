@@ -20,7 +20,7 @@ async function sign(app,publicRelease,identity,run=execFileSync) {
   if(publicRelease && (!identity || !identity.startsWith('Developer ID Application:')))throw Error('Public Mac releases require a Developer ID Application identity.');
   const {signAsync}=require('@electron/osx-sign');
   await signAsync({app,identity:publicRelease?identity:'-',identityValidation:false,platform:'darwin',
-    hardenedRuntime:publicRelease,preAutoEntitlements:false,strictVerify:true,
+    hardenedRuntime:publicRelease,preAutoEntitlements:false,timestamp:publicRelease?undefined:false,
     binaries:nativeFiles(app),optionsForFile:()=>({hardenedRuntime:publicRelease,
       entitlements:path.join(__dirname,'entitlements.mac.plist')})});
   verify(app,run);

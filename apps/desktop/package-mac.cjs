@@ -7,11 +7,11 @@ async function main(){
  const publicRelease=process.env.QSTUDIO_PUBLIC_RELEASE==='1';
  const identity=process.env.QSTUDIO_MAC_IDENTITY,profile=process.env.QSTUDIO_NOTARY_PROFILE;
  if(publicRelease && (!identity || !profile))throw Error('Public release blocked: Developer ID identity and notarytool keychain profile are required.');
- const {build:config,version}=require('./package.json');
+ const {version}=require('./package.json');
  const output=path.resolve(process.env.QSTUDIO_DESKTOP_OUTPUT||path.join(__dirname,'dist-mac'));
  await fs.mkdir(output,{recursive:true});
  await build({projectDir:__dirname,targets:Platform.MAC.createTarget('dir',Arch.arm64),publish:'never',
-  config:{...config,directories:{output},mac:{...config.mac,identity:null}}});
+  config:{directories:{output},extraResources:[{from:path.join(__dirname,'runtime'),to:'runtime'}],mac:{identity:null}}});
  const app=path.join(output,'mac-arm64','Q-Studio.app');
  // Sign only after all app resources and embedded runtimes are in their final location.
  await sign(app,publicRelease,identity);

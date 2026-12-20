@@ -13,10 +13,9 @@ async function main() {
     projectDir: __dirname,
     targets: Platform.WINDOWS.createTarget('dir', Arch.x64),
     config: {
-      ...config,
       directories: { output },
       extraResources: process.platform === 'win32' ? [] : [{ from: runtime, to: 'runtime' }],
-      win: { ...config.win, signAndEditExecutable: false },
+      win: { signAndEditExecutable: false },
     },
     publish: 'never',
   });
