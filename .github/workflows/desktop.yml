@@ -22,6 +22,8 @@ jobs:
       - run: npm --prefix apps/desktop test
       - run: npm --prefix apps/desktop exec -- install-electron
       - run: uv python install 3.13.12
+      - name: Verify worker bytecode immutability
+        run: uv run --python 3.13.12 --with pytest --with numpy --with scipy python -m pytest tests/worker/test_bytecode_immutability.py -q
       - name: Acquire PostgreSQL on Mac
         if: runner.os == 'macOS'
         run: brew list --versions postgresql@16 || brew install postgresql@16
@@ -101,6 +103,7 @@ jobs:
           ditto "$qstudio_mount/Q-Studio.app" "$RUNNER_TEMP/Q-Studio-installed.app"
           codesign --verify --deep --strict "$RUNNER_TEMP/Q-Studio-installed.app"
           node apps/desktop/installed-smoke.cjs "$RUNNER_TEMP/Q-Studio-installed.app/Contents/MacOS/Q-Studio"
+          codesign --verify --deep --strict "$RUNNER_TEMP/Q-Studio-installed.app"
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-internal-${{ runner.os }}-${{ runner.arch }}

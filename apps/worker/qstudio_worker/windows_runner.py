@@ -24,7 +24,7 @@ def run_validated(spec, limits, on_line, should_cancel, pythonpath):
                    OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1")
         boot = f"import sys; sys.path[:0]={pythonpath.split(os.pathsep)!r}; from qstudio_worker.runner import main; sys.exit(main())"
         events = queue.Queue(maxsize=32)
-        with subprocess.Popen([sys.executable, "-I", "-u", "-c", boot], env=env, cwd=work,
+        with subprocess.Popen([sys.executable, "-I", "-B", "-u", "-c", boot], env=env, cwd=work,
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW) as proc:
             def drain():

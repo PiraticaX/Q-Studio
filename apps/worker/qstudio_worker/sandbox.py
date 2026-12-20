@@ -121,12 +121,14 @@ def run_sandboxed(spec: dict, limits: SandboxLimits, on_line: Callable[[str, str
     env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(workdir), "TMPDIR": str(workdir), "LANG": "C.UTF-8",
            "PYTHONPATH": _PYTHONPATH, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUNBUFFERED": "1", "MPLBACKEND": "Agg",
            "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
-    # -I ignores PYTHONPATH, so the path is injected explicitly via -c bootstrap.
+    # -I ignores PYTHON* variables, including PYTHONDONTWRITEBYTECODE.
+    # -B must be explicit so imports never mutate a signed application bundle.
+    # The module search path is injected explicitly via the bootstrap.
     boot = ("import sys; sys.path[:0] = %r; from qstudio_worker.runner import main; "
             "import io; sys.stdout = io.TextIOWrapper(sys.stdout.buffer, line_buffering=True); raise SystemExit(main())"
             % _PYTHONPATH.split(os.pathsep))
     t0 = time.perf_counter()
-    proc = subprocess.Popen([sys.executable, "-I", "-c", boot], cwd=workdir, env=env, stdin=subprocess.PIPE,
+    proc = subprocess.Popen([sys.executable, "-I", "-B", "-c", boot], cwd=workdir, env=env, stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, preexec_fn=_preexec(limits, drop), close_fds=True)
     assert proc.stdin and proc.stdout and proc.stderr
     try:

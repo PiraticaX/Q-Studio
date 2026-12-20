@@ -72,3 +72,9 @@ def test_cancellation():
 def test_subprocess_blocked_in_native_mode():
     out, lines = run({"kind": "native", "source": "import subprocess\ntry:\n    subprocess.run(['id'])\n    print('spawned')\nexcept PermissionError:\n    print('blocked')"})
     assert ("stdout", "blocked") in lines
+
+
+def test_isolated_jobs_disable_bytecode_writes():
+    out, lines = run({"kind": "native", "source": "import sys\nprint('bytecode_disabled', sys.dont_write_bytecode)"})
+    assert out.outcome == "completed"
+    assert ("stdout", "bytecode_disabled True") in lines
