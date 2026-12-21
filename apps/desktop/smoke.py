@@ -112,4 +112,6 @@ def exercise(python, _legacy_runtime=None):
 
 
 if __name__ == "__main__":
-    exercise(sys.argv[1], sys.argv[2])
+    if len(sys.argv) < 2:
+        raise SystemExit("usage: smoke.py PATH_TO_PYTHON")
+    exercise(sys.argv[1])
