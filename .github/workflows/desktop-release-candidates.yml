@@ -45,8 +45,12 @@ jobs:
 
           The Mac artifact is ad-hoc signed and remains an internal candidate pending Apple Developer ID signing and notarization.
           NOTES
-          gh release edit desktop-v1.2.0 --repo "$REPOSITORY" --title 'Q-Studio Desktop 1.2.0 — standalone runtime candidate' --notes-file windows-notes.md
-          gh release upload desktop-v1.2.0 --repo "$REPOSITORY" "$win" SHA256SUMS.txt --clobber
+          if gh release view desktop-v1.2.0 --repo "$REPOSITORY" >/dev/null 2>&1; then
+            gh release edit desktop-v1.2.0 --repo "$REPOSITORY" --title 'Q-Studio Desktop 1.2.0 — standalone runtime candidate' --notes-file windows-notes.md
+            gh release upload desktop-v1.2.0 --repo "$REPOSITORY" "$win" SHA256SUMS.txt --clobber
+          else
+            gh release create desktop-v1.2.0 --repo "$REPOSITORY" --target "$QUALIFIED_SHA" --prerelease --title 'Q-Studio Desktop 1.2.0 — standalone runtime candidate' --notes-file windows-notes.md "$win" SHA256SUMS.txt
+          fi
           cat > mac-notes.md <<NOTES
           INTERNAL MAC CANDIDATE — ad-hoc signed, not notarized and not Gatekeeper-approved.
 
@@ -54,5 +58,9 @@ jobs:
 
           The owner has no Apple Developer account. This ad-hoc signed DMG must not be offered as a normally trusted public Mac download. Do not bypass Gatekeeper or remove quarantine as a substitute for notarization.
           NOTES
-          gh release edit desktop-v1.2.0-mac-internal --repo "$REPOSITORY" --title 'Q-Studio Desktop 1.2.0 — internal Mac candidate' --notes-file mac-notes.md --draft=false
-          gh release upload desktop-v1.2.0-mac-internal --repo "$REPOSITORY" "$mac" SHA256SUMS.txt --clobber
+          if gh release view desktop-v1.2.0-mac-internal --repo "$REPOSITORY" >/dev/null 2>&1; then
+            gh release edit desktop-v1.2.0-mac-internal --repo "$REPOSITORY" --title 'Q-Studio Desktop 1.2.0 — internal Mac candidate' --notes-file mac-notes.md --draft=false
+            gh release upload desktop-v1.2.0-mac-internal --repo "$REPOSITORY" "$mac" SHA256SUMS.txt --clobber
+          else
+            gh release create desktop-v1.2.0-mac-internal --repo "$REPOSITORY" --target "$QUALIFIED_SHA" --prerelease --title 'Q-Studio Desktop 1.2.0 — internal Mac candidate' --notes-file mac-notes.md "$mac" SHA256SUMS.txt
+          fi
