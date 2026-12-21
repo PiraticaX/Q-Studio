@@ -149,7 +149,7 @@ class _Tx:
                 "entitlements", "settings", "extra", "manifest", "provider_metadata", "config", "details",
                 "summary", "payload", "qsir", "snapshot", "runtime", "spec", "environment", "resources",
                 "public_fields", "options", "anchor", "context", "raw", "data", "catalogue", "columns",
-                "supported_actions", "alternatives", "errors", "scopes"} or name.endswith("_metadata")):
+                "supported_actions", "alternatives", "errors", "scopes", "tags"} or name.endswith("_metadata")):
                 try: return json.loads(value)
                 except json.JSONDecodeError: pass
             if isinstance(value, str) and (name.endswith("_at") or name in {"created_at", "updated_at"}):

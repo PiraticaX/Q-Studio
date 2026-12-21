@@ -88,6 +88,9 @@ def exercise(python, _legacy_runtime=None):
                     if not restart:
                         pid = req("/api/v1/projects", {"workspace_id": session["workspaces"][0]["id"],
                                                        "name": "Offline smoke test"}, expected=200)["project"]["id"]
+                        listed = req(f"/api/v1/projects?workspace_id={session['workspaces'][0]['id']}")
+                        assert any(project["id"] == pid for project in listed["projects"])
+                        assert all(isinstance(project.get("tags"), list) for project in listed["projects"])
                         route = f"/api/v1/projects/{pid}/jobs"
                         req(route, {"kind": "native", "source": "pass", "shots": 8}, expected=422)
                         job = req(route, {"kind": "algorithm", "algorithm_id": "bell",
