@@ -24,31 +24,19 @@ jobs:
       - run: uv python install 3.13.12
       - name: Verify worker bytecode immutability
         run: uv run --python 3.13.12 --with pytest --with numpy --with scipy python -m pytest tests/worker/test_bytecode_immutability.py -q
-      - name: Acquire PostgreSQL on Mac
-        if: runner.os == 'macOS'
-        run: brew list --versions postgresql@16 || brew install postgresql@16
       - name: Stage Mac runtime
         if: runner.os == 'macOS'
         run: |
           py="$(uv python find 3.13.12 --managed-python)"
-          "$py" apps/desktop/stage.py "$(dirname "$(dirname "$py")")" "$(brew --prefix postgresql@16)"
-          "$py" apps/desktop/smoke.py "$PWD/apps/desktop/runtime/python/bin/python3" "$PWD/apps/desktop/runtime/postgres/bin"
+          "$py" apps/desktop/stage.py "$(dirname "$(dirname "$py")")"
+          "$py" apps/desktop/smoke.py "$PWD/apps/desktop/runtime/python/bin/python3"
       - name: Stage Windows runtime
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $py = uv python find 3.13.12 --managed-python
           $root = Split-Path $py
-          $zip = Join-Path $env:RUNNER_TEMP 'qstudio-pg.zip'
-          Invoke-WebRequest 'https://get.enterprisedb.com/postgresql/postgresql-16.16-4-windows-x64-binaries.zip' -OutFile $zip
-          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '0e826c1a89861d42ebd2cbbb39a98a6ee500e5a4777851b28649351813a9dd96') {
-            throw 'PostgreSQL archive checksum does not match'
-          }
-          $pgroot = Join-Path $env:RUNNER_TEMP 'qstudio-pg'
-          New-Item -ItemType Directory -Path $pgroot | Out-Null
-          tar -xf $zip -C $pgroot pgsql/bin pgsql/lib pgsql/share pgsql/server_license.txt pgsql/commandlinetools_3rd_party_licenses.txt
-          if ($LASTEXITCODE) { throw 'PostgreSQL extraction failed' }
-          & $py apps/desktop/stage.py $root (Join-Path $pgroot 'pgsql')
+          & $py apps/desktop/stage.py $root
           if ($LASTEXITCODE) { throw 'Windows runtime staging failed' }
       - name: Compile Windows installer
         if: runner.os == 'Windows'
@@ -68,7 +56,7 @@ jobs:
           $installers = @(Get-ChildItem apps/desktop/dist-win/*-setup.exe)
           if ($installers.Count -ne 1) { throw 'Expected one Windows installer' }
           $py = uv python find 3.13.12 --managed-python
-          & $py apps/desktop/smoke.py "$PWD/apps/desktop/runtime/python/python.exe" "$PWD/apps/desktop/runtime/postgres/bin"
+          & $py apps/desktop/smoke.py "$PWD/apps/desktop/runtime/python/python.exe"
           if ($LASTEXITCODE) { throw 'Staged runtime smoke test failed' }
           $result = Start-Process $installers[0].FullName -ArgumentList '/S' -Wait -PassThru
           if ($result.ExitCode) { throw "Installer exited $($result.ExitCode)" }

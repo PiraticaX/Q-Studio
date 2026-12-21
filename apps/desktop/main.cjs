@@ -18,7 +18,6 @@ async function launch() {
   const repo = app.isPackaged ? path.join(runtime, "repo") : path.resolve(__dirname, "../..");
   const python = !app.isPackaged && process.env.QSTUDIO_DESKTOP_PYTHON ||
     path.join(runtime, "python", process.platform === "win32" ? "python.exe" : "bin/python3");
-  const pg = !app.isPackaged && process.env.QSTUDIO_DESKTOP_PG_BIN || path.join(runtime, "postgres", "bin");
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
     /^(PATH|HOME|SYSTEMROOT|WINDIR|TMP|TEMP|TMPDIR|USERPROFILE|LOCALAPPDATA|APPDATA|LANG)$/i.test(name)));
   env.PYTHONPATH = ["apps/api", "apps/worker", "packages/quantum-core"].map(p => path.join(repo, p)).join(path.delimiter);
@@ -29,7 +28,7 @@ async function launch() {
   const logPath = path.join(folder(), "startup.log");
   const log = openSync(logPath, "w", 0o600);
   try {
-    child = spawn(python, ["-m", "qstudio_api.desktop", folder(), pg], {
+    child = spawn(python, ["-m", "qstudio_api.desktop", folder()], {
       cwd: repo, env, stdio: ["pipe", "pipe", log], windowsHide: true,
     });
   } finally { closeSync(log); }
@@ -124,7 +123,7 @@ else {
     if (!exiting) {
       console.error("Q-Studio startup:", error.message);
       dialog.showErrorBox("Q-Studio could not start",
-        `${error.message}\nResearch data remains in the Q-Studio application data folder. Check free disk space and the local PostgreSQL log.`);
+        `${error.message}\nResearch data remains in the Q-Studio application data folder. Check free disk space and the local SQLite database log.`);
     }
     app.quit();
   });

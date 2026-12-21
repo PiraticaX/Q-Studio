@@ -32,7 +32,7 @@ def smoke_profile():
             yield path
 
 
-def exercise(python, pg):
+def exercise(python, _legacy_runtime=None):
     env = {k: v for k, v in os.environ.items() if k in
            {"PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR"}}
     env["PYTHONPATH"] = os.pathsep.join(str(REPO / p) for p in ("apps/api", "apps/worker", "packages/quantum-core"))
@@ -41,7 +41,7 @@ def exercise(python, pg):
         job = None
         for restart in range(2):
             secret = secrets.token_hex(32)
-            with subprocess.Popen([python, "-m", "qstudio_api.desktop", profile, pg],
+            with subprocess.Popen([python, "-m", "qstudio_api.desktop", profile],
                                   cwd=REPO, env=env, text=True, stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE) as process:
                 try:

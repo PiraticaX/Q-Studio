@@ -66,14 +66,15 @@ class DesktopBoundary:
 def main():
     base = Path(sys.argv[1]).resolve()
     pg = Path(sys.argv[2]).resolve()
+    repo = Path(__file__).resolve().parents[3]
     windows = sys.platform == "win32"
     # PostgreSQL drops Windows administrator permissions. Inherit the private
     # user profile ACL so its restricted process can still access the directory.
     base.mkdir(parents=True, exist_ok=True, mode=0o777 if windows else 0o700)
     inputs = json.loads(sys.stdin.readline())
     native_suffix = ".exe" if windows else ""
-    data = base / "postgres"
-    log_path = base / "postgres.log"
+    data = base / "qstudio.sqlite3"
+    log_path = base / "sqlite.log"
     secret = base / "runtime.json"
     if not secret.exists():
         fd = os.open(secret, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
@@ -82,45 +83,10 @@ def main():
                        ("admin", "owner", "app", "worker", "crypto")}, stream)
     creds = json.loads(secret.read_text(encoding="utf-8"))
 
-    def pg_path(path):
-        # PG16 Windows utilities do not consistently accept Unicode in absolute arguments.
-        return path.relative_to(base) if windows else path
-
-    def pg_cmd(name, *args):
-        subprocess.run([str(pg / (name + native_suffix)), *map(str, args)], check=True,
-                       stdin=subprocess.DEVNULL, stdout=sys.stderr, timeout=100, cwd=base,
-                       env={**os.environ, "LC_ALL": "C"},
-                       creationflags=subprocess.CREATE_NO_WINDOW if windows else 0)
-
-    if not (data / "PG_VERSION").exists():
-        # The bootstrap file inherits the private profile's ACL on Windows.
-        pwfile = base / f".pg-init-{secrets.token_hex(16)}"
-        fd = os.open(pwfile, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-        try:
-            with os.fdopen(fd, "w", encoding="ascii") as stream:
-                stream.write(creds["admin"] + "\n")
-            pg_cmd("initdb", "-D", pg_path(data), "-U", "qstudio_admin",
-                   "--auth=scram-sha-256", "--encoding=UTF8", "--locale=C",
-                   "--pwfile", pg_path(pwfile))
-        finally:
-            pwfile.unlink(missing_ok=True)
-
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
-    options = f"-h 127.0.0.1 -p {port}"
-    if sys.platform != "win32":
-        options += " -c \"unix_socket_directories=\""
-    try:
-        pg_cmd("pg_ctl", "-D", pg_path(data), "-l", pg_path(log_path), "-o", options, "-w", "start")
-    except subprocess.CalledProcessError:
-        if log_path.exists():
-            print(log_path.read_text(errors="replace").splitlines()[-6:], file=sys.stderr)
-        raise
     worker = None
     try:
         def dsn(role, database="qstudio"):
-            return f"postgresql://qstudio_{role}:{creds[role]}@127.0.0.1:{port}/{database}?sslmode=disable"
+            return f"sqlite:///{data}"
 
         import base64
         key = base64.urlsafe_b64decode(creds["crypto"] + "=")
@@ -137,19 +103,9 @@ def main():
             OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1",
             **{f"QSTUDIO_DB_{r.upper()}_PASSWORD": creds[r] for r in ("owner", "app", "worker")},
         )
-        from .db.bootstrap import main as bootstrap
-        from .db.migrate import up
+        from .db.sqlite_schema import initialize
         from .config import Settings
-        if (data / "PG_VERSION").read_text().strip() != "16":
-            raise RuntimeError("Unsupported PostgreSQL data version")
-        admin = Connection(dsn("admin", "postgres"))
-        try:
-            exists = admin.execute("SELECT 1 FROM pg_database WHERE datname='qstudio'")[1]
-        finally:
-            admin.close()
-        if not exists:
-            bootstrap()
-        up(dsn("owner"))
+        initialize(data, Path(os.environ.get("QSTUDIO_MIGRATIONS_DIR", Path(repo) / "database" / "migrations")))
         provision(dsn("app"), inputs["token"])
         worker = subprocess.Popen([sys.executable, "-m", "qstudio_worker.main"],
                                   stdout=sys.stderr, stdin=subprocess.DEVNULL)
@@ -177,7 +133,6 @@ def main():
             except subprocess.TimeoutExpired:
                 worker.kill()
                 worker.wait()
-        pg_cmd("pg_ctl", "-D", pg_path(data), "-m", "fast", "-w", "stop")
 
 
 if __name__ == "__main__":

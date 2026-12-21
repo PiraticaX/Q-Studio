@@ -32,25 +32,25 @@ jobs:
         run: |
           set -euo pipefail
           gh run download "$QUALIFICATION_RUN" --repo "$REPOSITORY" --pattern 'desktop-internal-*' --dir candidates
-          mac=$(find candidates -name 'Q-Studio-1.1.2-arm64-internal.dmg' -print -quit)
-          win=$(find candidates -name 'Q-Studio-1.1.2-windows-x64-setup.exe' -print -quit)
+          mac=$(find candidates -name 'Q-Studio-1.2.0-arm64-internal.dmg' -print -quit)
+          win=$(find candidates -name 'Q-Studio-1.2.0-windows-x64-setup.exe' -print -quit)
           test -f "$mac" && test -f "$win"
           sha256sum "$mac" "$win" | sed 's@  .*/@  @' > SHA256SUMS.txt
           cat > windows-notes.md <<NOTES
-          Q-Studio Desktop 1.1.2 Windows x64 preview.
+          Q-Studio Desktop 1.2.0 Windows x64 standalone release candidate.
 
           Native Windows installation, simulation, export, restart and data-preserving uninstall passed in qualification run $QUALIFICATION_RUN. The Mac job also verified its resource signature after real experiments; the browser installer-download qualification passed.
 
           Built from commit $QUALIFIED_SHA. This Windows installer is unsigned: Authenticode publisher trust and SmartScreen reputation are not claimed. The documented Visual C++ runtime prerequisite applies. No universal error-free or security-certification claim is made.
 
-          The repaired Mac artifact is withheld from public downloads pending Apple Developer ID signing and notarization. It is retained separately as a draft internal candidate.
+          The Mac artifact is ad-hoc signed and remains an internal candidate pending Apple Developer ID signing and notarization.
           NOTES
-          gh release create desktop-v1.1.2 --repo "$REPOSITORY" --target "$QUALIFIED_SHA" --prerelease --title 'Q-Studio Desktop 1.1.2 — qualified Windows preview' --notes-file windows-notes.md "$win" SHA256SUMS.txt
+          gh release create desktop-v1.2.0 --repo "$REPOSITORY" --target "$QUALIFIED_SHA" --prerelease --title 'Q-Studio Desktop 1.2.0 — standalone runtime candidate' --notes-file windows-notes.md "$win" SHA256SUMS.txt
           cat > mac-notes.md <<NOTES
-          INTERNAL MAC CANDIDATE — not notarized and not Gatekeeper-approved.
+          INTERNAL MAC CANDIDATE — ad-hoc signed, not notarized and not Gatekeeper-approved.
 
           The invalid initial resource seal and post-experiment bytecode mutation defects are fixed. The copied DMG app passed simulation, export, restart and post-run signature verification in run $QUALIFICATION_RUN, commit $QUALIFIED_SHA.
 
           The owner has no Apple Developer account. This ad-hoc signed DMG must not be offered as a normally trusted public Mac download. Do not bypass Gatekeeper or remove quarantine as a substitute for notarization.
           NOTES
-          gh release create desktop-v1.1.2-mac-internal --repo "$REPOSITORY" --target "$QUALIFIED_SHA" --draft --prerelease --title 'Q-Studio Desktop 1.1.2 — internal Mac candidate' --notes-file mac-notes.md "$mac" SHA256SUMS.txt
+          gh release create desktop-v1.2.0-mac-internal --repo "$REPOSITORY" --target "$QUALIFIED_SHA" --draft --prerelease --title 'Q-Studio Desktop 1.2.0 — internal Mac candidate' --notes-file mac-notes.md "$mac" SHA256SUMS.txt

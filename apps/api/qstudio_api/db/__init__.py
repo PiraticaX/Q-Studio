@@ -44,7 +44,7 @@ class Tx:
         return int(parts[-1]) if parts and parts[-1].isdigit() else 0
 
 
-class Database:
+class PostgresDatabase:
     def __init__(self, dsn: str, max_connections: int = 10, application_name: str = "qstudio-api"):
         self.dsn = dsn
         self.max = max_connections
@@ -116,3 +116,11 @@ class Database:
                 self._idle.get_nowait().close()
             except queue.Empty:
                 break
+
+
+def Database(dsn: str, max_connections: int = 10, application_name: str = "qstudio-api"):
+    """Return the hosted PostgreSQL or local SQLite implementation."""
+    if dsn.startswith("sqlite:///") or ("/" in dsn and not dsn.startswith(("postgres://", "postgresql://"))):
+        from .sqlite import Database as SQLiteDatabase
+        return SQLiteDatabase(dsn, max_connections=max_connections, application_name=application_name)
+    return PostgresDatabase(dsn, max_connections=max_connections, application_name=application_name)
