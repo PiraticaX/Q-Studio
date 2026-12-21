@@ -45,6 +45,7 @@ jobs:
 
           The Mac artifact is ad-hoc signed and remains an internal candidate pending Apple Developer ID signing and notarization.
           NOTES
+          gh release delete desktop-v1.2.0 --repo "$REPOSITORY" --yes 2>/dev/null || true
           gh release create desktop-v1.2.0 --repo "$REPOSITORY" --target "$QUALIFIED_SHA" --prerelease --title 'Q-Studio Desktop 1.2.0 — standalone runtime candidate' --notes-file windows-notes.md "$win" SHA256SUMS.txt
           cat > mac-notes.md <<NOTES
           INTERNAL MAC CANDIDATE — ad-hoc signed, not notarized and not Gatekeeper-approved.
@@ -53,4 +54,5 @@ jobs:
 
           The owner has no Apple Developer account. This ad-hoc signed DMG must not be offered as a normally trusted public Mac download. Do not bypass Gatekeeper or remove quarantine as a substitute for notarization.
           NOTES
-          gh release create desktop-v1.2.0-mac-internal --repo "$REPOSITORY" --target "$QUALIFIED_SHA" --draft --prerelease --title 'Q-Studio Desktop 1.2.0 — internal Mac candidate' --notes-file mac-notes.md "$mac" SHA256SUMS.txt
+          gh release delete desktop-v1.2.0-mac-internal --repo "$REPOSITORY" --yes 2>/dev/null || true
+          gh release create desktop-v1.2.0-mac-internal --repo "$REPOSITORY" --target "$QUALIFIED_SHA" --prerelease --title 'Q-Studio Desktop 1.2.0 — internal Mac candidate' --notes-file mac-notes.md "$mac" SHA256SUMS.txt
