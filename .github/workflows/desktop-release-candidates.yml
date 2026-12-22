@@ -13,6 +13,9 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
       - name: Verify qualification provenance
         env:
           GH_TOKEN: ${{ github.token }}
