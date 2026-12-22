@@ -12,6 +12,7 @@ import json
 import re
 import sqlite3
 import threading
+import time
 import uuid
 from pathlib import Path
 from typing import Any
@@ -64,12 +65,14 @@ class Connection:
     def __init__(self, path: str | Path, application_name: str = "qstudio-desktop"):
         self.path = str(path).removeprefix("sqlite:///")
         self.application_name = application_name
-        self.db = sqlite3.connect(self.path, timeout=30, isolation_level=None, check_same_thread=False)
+        # Keep individual calls bounded. A busy desktop database must produce a
+        # recoverable API error, never freeze the Electron process indefinitely.
+        self.db = sqlite3.connect(self.path, timeout=0.25, isolation_level=None, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA synchronous=NORMAL")
-        self.db.execute("PRAGMA busy_timeout=30000")
+        self.db.execute("PRAGMA busy_timeout=250")
         self.closed = False
         self.in_transaction = False
         self.user_id: Any = None
@@ -79,12 +82,20 @@ class Connection:
         sql = _sql(statement)
         values = tuple(_adapt(x) for x in params)
         try:
-            with self._lock:
-                cur = self.db.execute(sql, values)
-                rows = cur.fetchall() if cur.description else []
-                cols = [d[0] for d in cur.description] if cur.description else []
-                tag = f"{statement.strip().split()[0].upper()} {cur.rowcount if cur.rowcount >= 0 else 0}"
-                return cols, [tuple(r) for r in rows], tag
+            for attempt in range(4):
+                try:
+                    with self._lock:
+                        cur = self.db.execute(sql, values)
+                        rows = cur.fetchall() if cur.description else []
+                        cols = [d[0] for d in cur.description] if cur.description else []
+                        tag = f"{statement.strip().split()[0].upper()} {cur.rowcount if cur.rowcount >= 0 else 0}"
+                        return cols, [tuple(r) for r in rows], tag
+                except sqlite3.OperationalError as exc:
+                    if "locked" not in str(exc).lower() and "busy" not in str(exc).lower():
+                        raise
+                    if attempt == 3:
+                        raise DatabaseError("The local database is busy; please retry.", "40001") from exc
+                    time.sleep(0.05 * (2 ** attempt))
         except sqlite3.IntegrityError as exc:
             raise IntegrityError(str(exc), "23505") from exc
         except sqlite3.Error as exc:
@@ -121,12 +132,16 @@ class Database:
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         self._connection = Connection(self.path, application_name)
         self.max = max_connections
+        self._slots = threading.BoundedSemaphore(max_connections)
 
     def _acquire(self, timeout: float = 15.0):
+        if not self._slots.acquire(timeout=timeout):
+            raise DatabaseError("The local database is handling other work; please retry.", "53300")
         return Connection(self.path, self._connection.application_name)
 
     def _release(self, c):
-        c.close()
+        try: c.close()
+        finally: self._slots.release()
 
     def tx(self, user_id: Any = None, *, readonly: bool = False):
         return _Transaction(self, user_id, readonly)

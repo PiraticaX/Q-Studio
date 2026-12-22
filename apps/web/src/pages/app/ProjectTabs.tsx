@@ -14,13 +14,14 @@ import { fromQsir } from "../../circuit/model";
 export function CircuitsTab({ project }: { project: any }) {
   const nav = useNavigate(); const toast = useToast(); const canEdit = project.my_permissions.includes("project.edit") && !project.archived_at;
   const { data, error, loading, reload } = useAsync(() => get(`/projects/${project.id}/circuits`), [project.id]);
+  const circuits = data?.circuits ?? [];
   const [creating, setCreating] = useState(false); const [name, setName] = useState("New circuit"); const [qubits, setQubits] = useState(2); const [src, setSrc] = useState(""); const [err, setErr] = useState<any>(null);
   return <div className="stack lg">
     <div className="page-head" style={{ marginBottom: 0 }}><div><h2>Circuits</h2><p>Versioned QSIR circuits. Open one in the visual designer.</p></div>
       {canEdit && <Button variant="primary" icon={<LuPlus size={15} />} onClick={() => setCreating(true)}>New circuit</Button>}</div>
     <ErrorNotice error={error} onRetry={reload} />
-    {loading ? <SkeletonRows /> : !data.circuits.length ? <Panel><Empty icon={<LuWaypoints size={28} />} title="No circuits yet">Create a blank circuit, import code, or open a program in the editor and choose “Open in designer”.</Empty></Panel> :
-      <div className="grid c2">{data.circuits.map((c: any) => <div key={c.id} className="card hover stack" onClick={() => nav(`/app/circuits/${c.id}`)} role="link" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && nav(`/app/circuits/${c.id}`)}>
+    {loading ? <SkeletonRows /> : !circuits.length ? <Panel><Empty icon={<LuWaypoints size={28} />} title={error ? "Circuits could not be loaded" : "No circuits yet"}>{error ? <Button onClick={reload}>Retry</Button> : <>Create a blank circuit, import code, or open a program in the editor and choose “Open in designer”.</>}</Empty></Panel> :
+      <div className="grid c2">{circuits.map((c: any) => <div key={c.id} className="card hover stack" onClick={() => nav(`/app/circuits/${c.id}`)} role="link" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && nav(`/app/circuits/${c.id}`)}>
         <div className="row between"><b>{c.name}</b><div className="row"><Badge>v{c.version}</Badge><Badge>{c.source_framework}</Badge></div></div>
         <div style={{ overflow: "hidden", maxHeight: 180, pointerEvents: "none" }}><CircuitView c={fromQsir(c.qsir)} /></div>
         <div className="meta">{c.metrics.num_qubits} qubits · depth {c.metrics.depth} · {c.metrics.size} ops · updated {ago(c.updated_at)} by {c.author}</div></div>)}</div>}
@@ -40,15 +41,16 @@ export function CircuitsTab({ project }: { project: any }) {
 export function RunsTab({ project }: { project: any }) {
   const nav = useNavigate(); const [sel, setSel] = useState<string[]>([]);
   const { data, error, loading, reload } = useAsync(() => get(`/projects/${project.id}/jobs`, { limit: 200 }), [project.id]);
-  const hasActive = data?.jobs.some((j: any) => ["draft", "validating", "queued", "provisioning", "compiling", "submitted", "running", "collecting"].includes(j.status));
-  useInterval(reload, hasActive ? 1000 : null);
+  const jobs = data?.jobs ?? [];
+  const hasActive = jobs.some((j: any) => ["draft", "validating", "queued", "provisioning", "compiling", "submitted", "running", "collecting"].includes(j.status));
+  useInterval(reload, hasActive ? 1500 : null);
   return <div className="stack lg">
     <div className="page-head" style={{ marginBottom: 0 }}><div><h2>Runs</h2><p>Every execution with its configuration, status and result summary.</p></div>
       <div className="row"><Button onClick={reload}>Refresh</Button><Button variant="primary" disabled={sel.length < 2} onClick={() => nav(`/app/compare?jobs=${sel.join(",")}`)}>Compare {sel.length || ""}</Button></div></div>
-    <ErrorNotice error={error} />
-    <Panel flush>{loading ? <div style={{ padding: 16 }}><SkeletonRows /></div> : !data.jobs.length ? <Empty title="No runs yet">Run a file from the editor or a circuit from the designer.</Empty> :
+    <ErrorNotice error={error} onRetry={reload} />
+    <Panel flush>{loading ? <div style={{ padding: 16 }}><SkeletonRows /></div> : !jobs.length ? <Empty title={error ? "Runs could not be loaded" : "No runs yet"}>{error ? <Button onClick={reload}>Retry</Button> : "Run a file from the editor or a circuit from the designer."}</Empty> :
       <table className="table"><thead><tr><th /><th>Status</th><th>Kind</th><th>Experiment</th><th>Backend</th><th className="num">Shots</th><th className="num">Runtime</th><th>Top outcome</th><th>Submitted</th></tr></thead>
-        <tbody>{data.jobs.map((j: any) => { const top = j.result_summary?.counts_top ? Object.entries(j.result_summary.counts_top)[0] : null;
+        <tbody>{jobs.map((j: any) => { const top = j.result_summary?.counts_top ? Object.entries(j.result_summary.counts_top)[0] : null;
           return <tr key={j.id} className="clickable" onClick={() => nav(`/app/projects/${project.id}/jobs/${j.id}`)}>
             <td onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label="Select for comparison" checked={sel.includes(j.id)} onChange={(e) => setSel(e.target.checked ? [...sel, j.id] : sel.filter((x) => x !== j.id))} /></td>
             <td><StatusBadge status={j.status} /></td><td>{j.kind}{j.framework ? ` · ${j.framework}` : ""}</td><td className="truncate" style={{ maxWidth: 220 }}>{j.experiment_name}</td>
@@ -61,25 +63,27 @@ export function RunsTab({ project }: { project: any }) {
 export function ExperimentsTab({ project }: { project: any }) {
   const nav = useNavigate(); const [open, setOpen] = useState<string | null>(null); const [creating, setCreating] = useState(false); const toast = useToast();
   const { data, error, loading, reload } = useAsync(() => get(`/projects/${project.id}/experiments`), [project.id]);
+  const experiments = data?.experiments ?? [];
   const exp = useAsync(() => open ? get(`/experiments/${open}`) : Promise.resolve(null), [open]);
-  const hasActive = data?.experiments.some((e: any) => ["draft", "validating", "queued", "provisioning", "compiling", "submitted", "running", "collecting"].includes(e.status));
-  useInterval(() => { reload(); if (open) exp.reload(); }, hasActive ? 1000 : null);
+  const hasActive = experiments.some((e: any) => ["draft", "validating", "queued", "provisioning", "compiling", "submitted", "running", "collecting"].includes(e.status));
+  const expJobs = exp.data?.jobs ?? [];
+  useInterval(() => { reload(); if (open) exp.reload(); }, hasActive ? 1500 : null);
   const [f, setF] = useState({ name: "", description: "" });
   return <div className="stack lg">
     <div className="page-head" style={{ marginBottom: 0 }}><div><h2>Experiment registry</h2><p>Runs are grouped into experiments with immutable source/circuit hashes, parameters, seeds and environment.</p></div>
       <Button variant="primary" icon={<LuPlus size={15} />} onClick={() => setCreating(true)}>New experiment</Button></div>
     <ErrorNotice error={error} />
     <div className="grid c2">
-      <Panel title="Experiments" flush>{loading ? <div style={{ padding: 16 }}><SkeletonRows /></div> : !data.experiments.length ? <Empty title="No experiments yet" /> :
-        <table className="table"><tbody>{data.experiments.map((e: any) => <tr key={e.id} className={`clickable ${open === e.id ? "selected" : ""}`} onClick={() => setOpen(e.id)}>
+      <Panel title="Experiments" flush>{loading ? <div style={{ padding: 16 }}><SkeletonRows /></div> : !experiments.length ? <Empty title={error ? "Experiments could not be loaded" : "No experiments yet"}>{error && <Button onClick={reload}>Retry</Button>}</Empty> :
+        <table className="table"><tbody>{experiments.map((e: any) => <tr key={e.id} className={`clickable ${open === e.id ? "selected" : ""}`} onClick={() => setOpen(e.id)}>
           <td><div style={{ fontWeight: 600 }}>{e.name}</div><div className="meta">{e.author} · {ago(e.last_run_at || e.updated_at)}</div></td><td className="num">{e.job_count} runs</td>
           <td>{e.status ? <StatusBadge status={e.status} /> : null}</td></tr>)}</tbody></table>}</Panel>
       <Panel title={exp.data?.experiment?.name || "Details"}>{!open ? <span className="muted">Select an experiment.</span> : exp.loading ? <SkeletonRows /> : exp.data && <div className="stack">
         {exp.data.experiment.description && <p className="muted">{exp.data.experiment.description}</p>}
-        <table className="table"><thead><tr><th>Run</th><th>Status</th><th>Backend</th><th>Seed</th><th>Circuit hash</th></tr></thead><tbody>{exp.data.jobs.map((j: any) =>
+        <table className="table"><thead><tr><th>Run</th><th>Status</th><th>Backend</th><th>Seed</th><th>Circuit hash</th></tr></thead><tbody>{expJobs.map((j: any) =>
           <tr key={j.id} className="clickable" onClick={() => nav(`/app/projects/${project.id}/jobs/${j.id}`)}><td className="mono">{j.id.slice(0, 8)}</td><td><StatusBadge status={j.status} /></td>
             <td className="meta">{j.backend}</td><td className="num">{j.result_summary?.seed ?? j.seed ?? "—"}</td><td className="mono meta">{(j.circuit_hash || "—").slice(7, 19)}</td></tr>)}</tbody></table>
-        <div className="row"><Button disabled={exp.data.jobs.length < 2} onClick={() => nav(`/app/compare?jobs=${exp.data.jobs.slice(0, 6).map((j: any) => j.id).join(",")}`)}>Compare runs</Button>
+        <div className="row"><Button disabled={expJobs.length < 2} onClick={() => nav(`/app/compare?jobs=${expJobs.slice(0, 6).map((j: any) => j.id).join(",")}`)}>Compare runs</Button>
           <KnowledgeButton kind="experiment" context={{ experiment_id: open }} /></div></div>}</Panel>
     </div>
     {creating && <Modal title="New experiment" onClose={() => setCreating(false)} footer={<><Button onClick={() => setCreating(false)}>Cancel</Button>
@@ -105,6 +109,7 @@ export function PlotsTab({ project }: { project: any }) {
   const plots = useAsync(() => get(`/projects/${project.id}/plots`), [project.id]);
   const datasets = useAsync(() => get(`/projects/${project.id}/datasets`), [project.id]);
   const jobs = useAsync(() => get(`/projects/${project.id}/jobs`, { limit: 100 }), [project.id]);
+  const savedPlots = plots.data?.plots ?? [];
   const [cfg, setCfg] = useState<PlotCfg>({ type: "line", source: { kind: "dataset", id: "" }, x: "", y: [], title: "Untitled plot", xLabel: "", yLabel: "" });
   const [editing, setEditing] = useState<string | null>(null);
   const rows = useAsync(async () => {
@@ -160,8 +165,8 @@ export function PlotsTab({ project }: { project: any }) {
       </div></Panel>
       <Panel title="Preview">{rows.loading && cfg.source.id ? <SkeletonRows /> : <ErrorNotice error={rows.error} />}{!rows.loading && chart()}</Panel>
     </div>
-    <Panel title="Saved plots" flush>{plots.loading ? <div style={{ padding: 16 }}><SkeletonRows /></div> : !plots.data.plots.length ? <Empty title="No saved plots" /> :
-      <table className="table"><tbody>{plots.data.plots.map((p: any) => <tr key={p.id} className={`clickable ${editing === p.id ? "selected" : ""}`} onClick={() => { setEditing(p.id); setCfg(p.config); }}>
+    <Panel title="Saved plots" flush>{plots.loading ? <div style={{ padding: 16 }}><SkeletonRows /></div> : !savedPlots.length ? <Empty title={plots.error ? "Saved plots could not be loaded" : "No saved plots"}>{plots.error && <Button onClick={plots.reload}>Retry</Button>}</Empty> :
+      <table className="table"><tbody>{savedPlots.map((p: any) => <tr key={p.id} className={`clickable ${editing === p.id ? "selected" : ""}`} onClick={() => { setEditing(p.id); setCfg(p.config); }}>
         <td>{p.title}</td><td><Badge>{p.kind}</Badge></td><td className="meta">theme v{p.theme_version}</td><td className="meta">{p.author} · {ago(p.updated_at)}</td>
         <td onClick={(e) => e.stopPropagation()}><Button size="sm" variant="ghost" icon={<LuTrash2 size={13} />} aria-label="Delete plot" onClick={async () => { await del(`/plots/${p.id}`); plots.reload(); }} /></td></tr>)}</tbody></table>}</Panel>
   </div>;
@@ -169,7 +174,8 @@ export function PlotsTab({ project }: { project: any }) {
 
 // ------------------------------------------------------------------ datasets
 export function DataTab({ project }: { project: any }) {
-  const toast = useToast(); const { data, loading, reload } = useAsync(() => get(`/projects/${project.id}/datasets`), [project.id]);
+  const toast = useToast(); const { data, error, loading, reload } = useAsync(() => get(`/projects/${project.id}/datasets`), [project.id]);
+  const datasetsList = data?.datasets ?? [];
   const jobs = useAsync(() => get(`/projects/${project.id}/jobs`, { limit: 100 }), [project.id]);
   const [view, setView] = useState<string | null>(null); const ds = useAsync(() => view ? get(`/datasets/${view}`) : Promise.resolve(null), [view]);
   const [jobSel, setJobSel] = useState("");
@@ -181,8 +187,8 @@ export function DataTab({ project }: { project: any }) {
           {jobs.data?.jobs.filter((j: any) => j.status === "succeeded").map((j: any) => <option key={j.id} value={j.id}>{j.kind} · {j.id.slice(0, 8)}</option>)}</select>
         <Button disabled={!jobSel} onClick={async () => { try { await post(`/projects/${project.id}/datasets/from-job`, { job_id: jobSel }); toast("ok", "Dataset created"); reload(); } catch (e: any) { toast("err", e.message); } }}>Create</Button></div></div>
     <div className="grid c2">
-      <Panel title="Datasets" flush>{loading ? <div style={{ padding: 16 }}><SkeletonRows /></div> : !data.datasets.length ? <Empty icon={<LuDatabase size={28} />} title="No datasets" /> :
-        <table className="table"><tbody>{data.datasets.map((d: any) => <tr key={d.id} className={`clickable ${view === d.id ? "selected" : ""}`} onClick={() => setView(d.id)}>
+      <Panel title="Datasets" flush>{loading ? <div style={{ padding: 16 }}><SkeletonRows /></div> : !datasetsList.length ? <Empty icon={<LuDatabase size={28} />} title={error ? "Datasets could not be loaded" : "No datasets"}>{error && <Button onClick={reload}>Retry</Button>}</Empty> :
+        <table className="table"><tbody>{datasetsList.map((d: any) => <tr key={d.id} className={`clickable ${view === d.id ? "selected" : ""}`} onClick={() => setView(d.id)}>
           <td>{d.name}</td><td className="num">{d.row_count} rows</td><td className="meta">{bytes(d.size_bytes)}</td>
           <td onClick={(e) => e.stopPropagation()}><div className="row end"><Button size="sm" variant="ghost" icon={<LuDownload size={13} />} aria-label="Download CSV" onClick={() => download(`/datasets/${d.id}`, { format: "csv" })} />
             <Button size="sm" variant="ghost" icon={<LuTrash2 size={13} />} aria-label="Delete" onClick={async () => { await del(`/datasets/${d.id}`); setView(null); reload(); }} /></div></td></tr>)}</tbody></table>}</Panel>
@@ -196,13 +202,14 @@ export function DataTab({ project }: { project: any }) {
 // --------------------------------------------------------- activity/comments
 export function ActivityTab({ project }: { project: any }) {
   const act = useAsync(() => get(`/projects/${project.id}/activity`), [project.id]); const com = useAsync(() => get(`/projects/${project.id}/comments`), [project.id]);
+  const activity = act.data?.activity ?? []; const comments = com.data?.comments ?? [];
   const [body, setBody] = useState(""); const toast = useToast();
   return <div className="grid c2">
-    <Panel title="Activity history" flush>{act.loading ? <div style={{ padding: 16 }}><SkeletonRows /></div> : <table className="table"><tbody>{act.data.activity.map((a: any) =>
+    <Panel title="Activity history" flush><ErrorNotice error={act.error} onRetry={act.reload} />{act.loading ? <div style={{ padding: 16 }}><SkeletonRows /></div> : <table className="table"><tbody>{activity.map((a: any) =>
       <tr key={a.id}><td className="meta" style={{ whiteSpace: "nowrap" }}>{fmtDate(a.ts)}</td><td>{a.actor_name || "system"}</td><td><span className="mono">{a.action}</span></td>
         <td className="meta truncate" style={{ maxWidth: 220 }}>{Object.entries(a.details || {}).map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`).join(" · ")}</td></tr>)}</tbody></table>}</Panel>
     <Panel title={<span className="row"><LuMessageSquare size={14} />Comments</span>}><div className="stack lg">
-      {com.data?.comments.length ? com.data.comments.map((c: any) => <div key={c.id} className="stack" style={{ gap: 2, borderBottom: "1px solid var(--border)", paddingBottom: 8 }}>
+      <ErrorNotice error={com.error} onRetry={com.reload} />{comments.length ? comments.map((c: any) => <div key={c.id} className="stack" style={{ gap: 2, borderBottom: "1px solid var(--border)", paddingBottom: 8 }}>
         <div className="row between"><b>{c.author_name}</b><span className="meta">{ago(c.created_at)}</span></div><div style={{ whiteSpace: "pre-wrap" }}>{c.body}</div></div>) : <span className="muted">No comments yet.</span>}
       <textarea className="textarea" placeholder="Write a comment… mention collaborators with @email" value={body} onChange={(e) => setBody(e.target.value)} aria-label="Comment" />
       <div><Button variant="primary" disabled={!body.trim()} onClick={async () => { try { await post(`/projects/${project.id}/comments`, { body }); setBody(""); com.reload(); act.reload(); } catch (e: any) { toast("err", e.message); } }}>Comment</Button></div>
@@ -212,6 +219,7 @@ export function ActivityTab({ project }: { project: any }) {
 // ------------------------------------------------------------------- settings
 export function ProjectSettingsTab({ project, onChange }: { project: any; onChange: () => void }) {
   const toast = useToast(); const nav = useNavigate(); const versions = useAsync(() => get(`/projects/${project.id}/versions`), [project.id]);
+  const versionsList = versions.data?.versions ?? [];
   const [f, setF] = useState({ name: project.name, description: project.description, visibility: project.visibility, tags: project.tags.join(", ") });
   const [share, setShare] = useState({ email: "", role: "viewer", expires_in_days: "" }); const [label, setLabel] = useState(""); const [restore, setRestore] = useState<any>(null); const [delOpen, setDelOpen] = useState(false);
   const canEdit = project.my_permissions.includes("project.edit"); const canShare = project.my_permissions.includes("project.share");
@@ -225,9 +233,9 @@ export function ProjectSettingsTab({ project, onChange }: { project: any; onChan
         <Button icon={<LuDownload size={15} />} onClick={() => download(`/projects/${project.id}/export`).catch((e) => toast("err", e.message))}>Export project (.zip)</Button></div></div></Panel>
     <Panel title={<span className="row"><LuGitBranch size={14} />Versions</span>} actions={canEdit && <div className="row"><input className="input" style={{ width: 220, height: 30 }} placeholder="Version label" value={label} onChange={(e) => setLabel(e.target.value)} />
       <Button size="sm" variant="primary" onClick={async () => { try { const r = await post(`/projects/${project.id}/versions`, { label }); toast("ok", `Saved version ${r.version}`); setLabel(""); versions.reload(); } catch (e: any) { toast("err", e.message); } }}>Save version</Button></div>} flush>
-      {versions.loading ? <div style={{ padding: 16 }}><SkeletonRows /></div> : !versions.data.versions.length ? <Empty title="No saved versions">A version snapshots all files and circuits so you can restore them later.</Empty> :
+      <ErrorNotice error={versions.error} onRetry={versions.reload} />{versions.loading ? <div style={{ padding: 16 }}><SkeletonRows /></div> : !versionsList.length ? <Empty title={versions.error ? "Versions could not be loaded" : "No saved versions"}>{versions.error ? <Button onClick={versions.reload}>Retry</Button> : "A version snapshots all files and circuits so you can restore them later."}</Empty> :
         <table className="table"><thead><tr><th>Version</th><th>Label</th><th className="num">Files</th><th className="num">Circuits</th><th>Author</th><th>Created</th><th /></tr></thead>
-          <tbody>{versions.data.versions.map((v: any) => <tr key={v.id}><td className="num">v{v.version}</td><td>{v.label}</td><td className="num">{v.file_count}</td><td className="num">{v.circuit_count}</td><td>{v.author}</td><td className="meta">{fmtDate(v.created_at)}</td>
+          <tbody>{versionsList.map((v: any) => <tr key={v.id}><td className="num">v{v.version}</td><td>{v.label}</td><td className="num">{v.file_count}</td><td className="num">{v.circuit_count}</td><td>{v.author}</td><td className="meta">{fmtDate(v.created_at)}</td>
             <td>{canEdit && <Button size="sm" icon={<LuRotateCcw size={13} />} onClick={() => setRestore(v)}>Restore</Button>}</td></tr>)}</tbody></table>}</Panel>
     <Panel title={<span className="row"><LuUserPlus size={14} />Collaborators</span>}><div className="stack lg">
       {project.members.length ? <table className="table"><tbody>{project.members.map((m: any) => <tr key={m.id}><td>{m.display_name}</td><td className="muted">{m.email}</td><td><Badge>{m.role_id}</Badge></td>

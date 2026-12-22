@@ -4,6 +4,24 @@ When asked to design a circuit, provide runnable Qiskit code inside a fenced pyt
 Return one JSON object with text (the complete answer including any fenced code) and sources (relevant exact evidence IDs). With no run, sources may be empty. Numbers in recorded factual claims must match evidence; numerical examples and proposed circuit parameters must be clearly labelled as proposals. Do not force every educational or circuit-design number to match run data.`;
 export const COPILOT_RETRY = " Your previous reply failed validation. State missing data as uncertainty. Missing evidence proves neither success nor failure. For an optimum question without a benchmark, say the result does not establish whether an optimum was reached. Include recorded shot totals when explaining sampled counts.";
 export type Evidence = { id: string; tab: string; title: string; facts: string };
+/** Bounded, deterministic answers for common run questions. These avoid local
+ * model startup/inference latency while keeping every statement tied to the
+ * recorded evidence. */
+export function fastAnswer(question: string, evidence: Evidence[]): { text: string; sources: string[] } | null {
+  if (!evidence.length) return null;
+  const q = question.toLowerCase();
+  const pick = (ids: string[]) => evidence.find(e => ids.includes(e.id));
+  const selected = q.match(/fail|error|crash|stop/) ? pick(["failure", "logs"]) :
+    q.match(/shot|count|probab|outcome|result/) ? pick(["counts", "run", "state"]) :
+    q.match(/qubit|gate|circuit|measure|bit order/) ? pick(["circuit", "run"]) :
+    q.match(/optimal|objective|portfolio|energy|accuracy|kernel|solubility/) ? pick(["portfolio", "esol", "workflow", "variational", "run"]) :
+    q.match(/status|succeed|complete|run/) ? pick(["run", "failure"]) : null;
+  if (!selected) return null;
+  return {
+    text: `Here is what the recorded Q-Studio data shows. ${selected.facts} I’m keeping this answer to the verified run record; broader interpretation requires the local model.`,
+    sources: [selected.id],
+  };
+}
 const safe = (value: unknown, length = 260) => String(value ?? "").replace(/[\u0000-\u001f]/g, " ").slice(0, length);
 const number = (value: unknown, digits = 4) => typeof value === "number" && Number.isFinite(value) ? Number(value.toFixed(digits)) : "unavailable";
 const percent = (x: unknown) => typeof x === "number" ? `${number(100 * x, 2)}%` : "unavailable";

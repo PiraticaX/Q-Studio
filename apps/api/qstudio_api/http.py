@@ -240,6 +240,9 @@ def api(method: str, path: str, *, auth: str = "user", body: type[BaseModel] | N
                 if e.sqlstate == "42501":
                     resp = JSON({"error": {"code": "forbidden", "message": "Access denied by tenant policy",
                                            "diagnostic_id": rid}}, status_code=403)
+                elif e.sqlstate in {"40001", "53300", "08003", "08006"}:
+                    resp = JSON({"error": {"code": "database_busy", "message": str(e) or "The local database is busy; please retry.",
+                                           "diagnostic_id": rid}}, status_code=503)
                 else:
                     log.exception("database error rid=%s sqlstate=%s", rid, e.sqlstate)
                     resp = JSON({"error": {"code": "database_error", "message": "A database error occurred",

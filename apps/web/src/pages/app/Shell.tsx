@@ -98,6 +98,21 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
         {!items.length && <div className="meta" style={{ padding: 12 }}>No matches</div>}</div></div></div>;
 }
 
+/** Last-resort renderer guard: a malformed response must never terminate the desktop shell. */
+class AppErrorBoundary extends React.Component<{ children: React.ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) { return { error }; }
+  componentDidCatch(error: Error) { console.error("Q-Studio renderer recovered from an error", error); }
+  render() {
+    if (this.state.error) return <div className="page stack lg" role="alert">
+      <h1>That view could not be loaded</h1>
+      <p className="muted">The local service may be busy. Your research data is still safe.</p>
+      <div className="row"><button className="btn primary" onClick={() => this.setState({ error: null })}>Retry view</button><button className="btn" onClick={() => window.location.reload()}>Reload Q-Studio</button></div>
+    </div>;
+    return this.props.children;
+  }
+}
+
 export function AppShell() {
   const { loc, navigate } = useRouter(); const s = useSession();
   const [collapsed, setCollapsed] = useState(safeGet("qs-sidebar") === "collapsed");
@@ -153,7 +168,7 @@ export function AppShell() {
       <div className="section">Administration</div>
       {visibleAdmin.map((n) => <Link key={n.to} to={n.to} className={`navlink ${active(n.to) ? "active" : ""}`} title={n.label}><n.icon size={17} /><span>{n.label}</span></Link>)}
     </nav>
-    <main className="main" style={fullBleed ? { overflow: "hidden" } : undefined}>{page}</main>
+    <main className="main" style={fullBleed ? { overflow: "hidden" } : undefined}><AppErrorBoundary key={loc.path}>{page}</AppErrorBoundary></main>
     <footer className="statusbar" aria-label="Status">
       <span>{s.workspace ? `${s.workspace.name} · ${s.workspace.role}` : "no workspace"}</span>
       <span>engine qstudio-native 1.0.0</span>

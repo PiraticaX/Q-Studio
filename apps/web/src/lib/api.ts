@@ -24,8 +24,12 @@ export async function api<T = any>(method: string, path: string, body?: any, que
   if (method !== "GET") { const t = csrfToken || cookieCsrf(); if (t) headers["X-CSRF-Token"] = t; }
   let res: Response;
   try {
-    res = await fetch(url.toString(), { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, credentials: "same-origin" });
-  } catch {
+    // A local SQLite lock or stopped desktop runtime must never leave the UI
+    // waiting forever. The caller can retry while the server keeps job state.
+    res = await fetch(url.toString(), { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, credentials: "same-origin", signal: AbortSignal.timeout(12_000) });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "TimeoutError")
+      throw new ApiError(408, "request_timeout", "Q-Studio took too long to respond. The local runtime may be busy; please retry.");
     throw new ApiError(0, "network", "Cannot reach the Q-Studio server. Check your connection.");
   }
   const text = await res.text();

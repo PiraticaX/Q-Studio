@@ -4,7 +4,7 @@ import { desktop, LocalModelStatus, ModelMessage } from "../../lib/desktop";
 import { Link, useSearch } from "../../lib/router";
 import { useSession } from "../../lib/session";
 import { Button, ErrorNotice, Field, Notice, Panel, useAsync } from "../../components/ui";
-import { checkedAnswer, scientificWarnings, COPILOT_SYSTEM, COPILOT_RETRY, Evidence, runEvidence } from "../../lib/runEvidence";
+import { checkedAnswer, fastAnswer, scientificWarnings, COPILOT_SYSTEM, Evidence, runEvidence } from "../../lib/runEvidence";
 
 import { readChat, changeChat, followRun, subscribeChat } from "../../lib/copilotSession";
 
@@ -111,6 +111,13 @@ export function RunCopilot({j, res, logs, waiting, openTab}: {j?: any; res?: any
     setBusy(true); setInput(""); setProblem(""); changeChat(chatKey, {problem:""});
     const evidence = runEvidence(chat.useContext ? context.j : undefined, context.res, context.logs, question);
     if (chat.useContext && context.document) evidence.push({id:"editor",tab:"circuit",title:context.document.title,facts:context.document.content});
+    const fast = fastAnswer(question, evidence);
+    if (fast) {
+      setMessages(prior => [...prior, {role: "assistant", text: fast.text, sources: evidence.filter(e => fast.sources.includes(e.id))}]);
+      setBusy(false);
+      answerActive.current = false;
+      return;
+    }
     let history: ModelMessage[] = messages.slice(-12).map(m => ({role: m.role, content: m.text.slice(0, 2400)}));
     setMessages(prior => [...prior, {role: "user", text: question}]);
     const proposal = /design|build|create|generate|construct|write.*circuit/i.test(question);
@@ -118,15 +125,20 @@ export function RunCopilot({j, res, logs, waiting, openTab}: {j?: any; res?: any
     while (JSON.stringify(history).length > 12000) history.shift();
     const batch: ModelMessage[] = [{role: "system", content: system}, ...history, {role: "user", content: JSON.stringify({question, evidence, session_activity:readChat(chatKey).trail, context_note:"Previous messages may refer to earlier runs. Current evidence supersedes earlier run facts."})}];
     try {
-      let answer = checkedAnswer(await api!.chat(batch), evidence, proposal);
-      if (!answer) answer = checkedAnswer(await api!.chat([{role: "system", content: system + COPILOT_RETRY}, batch.at(-1)!]), evidence, proposal);
+      // One bounded inference attempt. A second retry would violate the
+      // interactive response budget; the evidence fallback below is safer.
+      const answer = checkedAnswer(await api!.chat(batch), evidence, proposal);
       if (answer) {
         setMessages(prior => [...prior, {role: "assistant", text: answer!.text, sources: evidence.filter(e => answer!.sources.includes(e.id))}]);
       } else {
         const fallback = evidence.find(e => e.id === "scope" || e.id === "failure" || e.id === "esol-encoding");
         setMessages(prior => [...prior, {role: "assistant", text: fallback?.facts || "The local model did not produce an answer I could verify. These run records are available:", sources: fallback ? [fallback] : evidence.filter(e => e.id !== "provenance").slice(0, 5)}]);
       }
-    } catch (error) { changeChat(chatKey, {problem:error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, "") : "Local inference failed."}); }
+    } catch (error) {
+      const message = error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, "") : "Local inference failed.";
+      setMessages(prior => [...prior, {role: "assistant", text: `I couldn’t complete that local model response within the 2-second budget. ${evidence.length ? `Here is the verified context I can provide now: ${evidence[0].facts}` : "Please try a shorter question or select a local model."}`, sources: evidence.length ? [evidence[0]] : []}]);
+      changeChat(chatKey, {problem: message});
+    }
     finally { answerActive.current = false; setBusy(false); }
   }
   const ready = !!selected && (!waiting || !chat.useContext);

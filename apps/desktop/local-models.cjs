@@ -225,8 +225,9 @@ function createLocalModels(folder, { memory = totalmem() } = {}) {
     if (memory < model(id).minRAM) throw new Error("This model exceeds the configured memory limit for this device.");
     const abort = new AbortController();
     request = abort;
+    const deadline = AbortSignal.any([abort.signal, AbortSignal.timeout(1_800)]);
     try {
-      const { url, key } = await start(id, abort.signal);
+      const { url, key } = await start(id, deadline);
       let evidence = [];
       try { evidence = JSON.parse(messages.at(-1).content).evidence || []; } catch { /* general caller */ }
       const ids = Array.isArray(evidence) ? evidence.map(e=>e?.id).filter(id=>typeof id === "string") : [];
@@ -234,8 +235,9 @@ function createLocalModels(folder, { memory = totalmem() } = {}) {
       if (ids.length) schema.properties.sources.minItems = 1;
       const response = await fetch(`${url}/v1/chat/completions`, {
         method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ model: id, messages, temperature: 0.1, max_tokens: 4096, response_format:{type:"json_schema",json_schema:{name:"qstudio_copilot",strict:true,schema}} }),
-        signal: AbortSignal.any([abort.signal, AbortSignal.timeout(600_000)]),
+        // Keep local answers interactive; evidence carries the detailed facts.
+        body: JSON.stringify({ model: id, messages, temperature: 0.1, max_tokens: 700, response_format:{type:"json_schema",json_schema:{name:"qstudio_copilot",strict:true,schema}} }),
+        signal: deadline,
       });
       if (!response.ok) throw new Error("The local inference server could not complete the answer.");
       const content = (await response.json()).choices?.[0]?.message?.content;
@@ -243,12 +245,20 @@ function createLocalModels(folder, { memory = totalmem() } = {}) {
       return content.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
     } catch (error) {
       if (abort.signal.aborted) throw new Error("Answer cancelled.");
+      if (deadline.aborted) throw new Error("The local model exceeded the 2-second response budget.");
       throw error;
     } finally {
       request = null;
     }
   }
-  return { status, install, select, remove, chat,
+  async function warm() {
+    await initialize();
+    if (!selected || !await installed(selected)) return false;
+    const abort = new AbortController();
+    try { await start(selected, abort.signal); return true; }
+    catch { return false; }
+  }
+  return { status, install, select, remove, chat, warm,
     cancel: () => request?.abort(), cancelInstall: () => transfer?.abort.abort(),
     close: () => { transfer?.abort.abort(); stop(); } };
 }

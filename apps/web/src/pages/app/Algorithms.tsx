@@ -74,7 +74,7 @@ export function AlgorithmDetail({ id }: { id: string }) {
         {esol ? <Panel title="Benchmark design"><div className="stack">
           <p>Compare quantum-fidelity and classical RBF kernel ridge regression on measured water solubility. Training and test molecules belong to different families under the benchmark grouping.</p>
           <p className="meta">The run uses the six-qubit ideal simulator and exact state overlaps.</p>
-        </div></Panel> : portfolio ? <Panel title="Benchmark design"><p>30 equal-weight holdings · up to three swaps · 10% one-way turnover · 10 basis points per unit of traded notional.</p>
+        </div></Panel> : portfolio ? <Panel title="Benchmark design"><p>225-asset universe; the starting portfolio holds 30 equal-weight assets. The quantum shortlist encodes up to three candidate swaps in a 12-qubit circuit — it is not a 30-qubit simulation.</p>
           <p>The 12-qubit circuit, trade shortlist and classical comparison appear in the completed run.</p>
           {desktop ? <p className="meta">Download the file in your browser, then load it here. <code style={{ overflowWrap: "anywhere" }}>https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/port5.txt</code></p> :
             <a className="link" href="https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/port5.txt" target="_blank" rel="noreferrer">OR-Library port5.txt</a>}

@@ -104,6 +104,10 @@ async function launch() {
   window.once("ready-to-show", () => window?.show());
   await window.loadURL(origin + "/app");
   setTimeout(() => usage.send().catch(() => {}), 2000).unref();
+  // Warm an already-installed local model in the background. This removes the
+  // one-time llama.cpp startup cost from the first Copilot question without
+  // blocking the workspace or downloading anything automatically.
+  setTimeout(() => copilot?.warm().catch(() => {}), 1000).unref();
 }
 
 if (!app.requestSingleInstanceLock()) app.quit();
