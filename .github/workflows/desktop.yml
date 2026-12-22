@@ -71,11 +71,37 @@ jobs:
           if ($result.ExitCode -or (Test-Path "$installed\Q-Studio.exe") -or !(Test-Path $marker)) {
             throw 'Uninstall failed to remove the app or preserve research data'
           }
+      - name: Package Windows installer ZIP with installation guide
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = node -p "require('./apps/desktop/package.json').version"
+          $exe = Get-ChildItem "apps/desktop/dist-win/Q-Studio-$version-windows-x64-setup.exe"
+          $stage = Join-Path $env:RUNNER_TEMP 'qstudio-windows-release'
+          Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          Copy-Item $exe.FullName $stage
+          Copy-Item apps/desktop/HOW_TO_INSTALL.txt $stage
+          $hash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLower()
+          "$hash  $($exe.Name)" | Set-Content (Join-Path $stage 'SHA256SUMS.txt')
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath "apps/desktop/dist-win/Q-Studio-$version-windows-x64-setup.zip" -Force
       - name: Build and verify internal Mac installer
         if: runner.os == 'macOS'
         run: npm --prefix apps/desktop run package
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Package Mac installer ZIP with installation guide
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./apps/desktop/package.json').version")"
+          dmg="$(find apps/desktop/dist-mac -name "Q-Studio-${version}-arm64-internal.dmg" -print -quit)"
+          stage="$RUNNER_TEMP/qstudio-mac-release"
+          rm -rf "$stage"; mkdir -p "$stage"
+          cp "$dmg" "$stage/"
+          cp apps/desktop/HOW_TO_INSTALL.txt "$stage/"
+          (cd "$stage" && shasum -a 256 "$(basename "$dmg")" > SHA256SUMS.txt)
+          ditto -c -k --sequesterRsrc --keepParent "$stage" "apps/desktop/dist-mac/Q-Studio-${version}-arm64-internal.zip"
       - name: Verify DMG and installed Mac application
         if: runner.os == 'macOS'
         timeout-minutes: 8
@@ -97,7 +123,9 @@ jobs:
           name: desktop-internal-${{ runner.os }}-${{ runner.arch }}
           path: |
             apps/desktop/dist-mac/*.dmg
+            apps/desktop/dist-mac/*.zip
             apps/desktop/dist-win/*-setup.exe
+            apps/desktop/dist-win/*-setup.zip
           if-no-files-found: error
           compression-level: 0
   downloads:

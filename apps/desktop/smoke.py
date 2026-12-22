@@ -81,6 +81,9 @@ def exercise(python, _legacy_runtime=None):
                     else:
                         raise RuntimeError("API not ready")
                     csrf = session["csrf_token"]
+                    dashboard = req(f"/api/v1/dashboard?workspace_id={session['workspaces'][0]['id']}")
+                    assert isinstance(dashboard.get("totals"), dict), dashboard
+                    assert dashboard["totals"].get("projects", 0) >= 0, dashboard
                     req("/api/v1/auth/session", expected=403, authorize=False)
                     req("/api/v1/auth/session", expected=403, origin="https://example.invalid")
                     req("/api/v1/auth/register", {}, expected=404)
@@ -91,6 +94,8 @@ def exercise(python, _legacy_runtime=None):
                         listed = req(f"/api/v1/projects?workspace_id={session['workspaces'][0]['id']}")
                         assert any(project["id"] == pid for project in listed["projects"])
                         assert all(isinstance(project.get("tags"), list) for project in listed["projects"])
+                        dashboard = req(f"/api/v1/dashboard?workspace_id={session['workspaces'][0]['id']}")
+                        assert dashboard["totals"]["projects"] >= 1, dashboard
                         route = f"/api/v1/projects/{pid}/jobs"
                         req(route, {"kind": "native", "source": "pass", "shots": 8}, expected=422)
                         job = req(route, {"kind": "algorithm", "algorithm_id": "bell",

@@ -32,12 +32,13 @@ jobs:
         run: |
           set -euo pipefail
           gh run download "$QUALIFICATION_RUN" --repo "$REPOSITORY" --pattern 'desktop-internal-*' --dir candidates
-          mac=$(find candidates -name 'Q-Studio-1.2.0-arm64-internal.dmg' -print -quit)
-          win=$(find candidates -name 'Q-Studio-1.2.0-windows-x64-setup.exe' -print -quit)
+          VERSION=$(node -p "require('./apps/desktop/package.json').version")
+          mac=$(find candidates -name "Q-Studio-${VERSION}-arm64-internal.zip" -print -quit)
+          win=$(find candidates -name "Q-Studio-${VERSION}-windows-x64-setup.zip" -print -quit)
           test -f "$mac" && test -f "$win"
           sha256sum "$mac" "$win" | sed 's@  .*/@  @' > SHA256SUMS.txt
           cat > windows-notes.md <<NOTES
-          Q-Studio Desktop 1.2.0 Windows x64 standalone release candidate.
+          Q-Studio Desktop $VERSION Windows x64 standalone release candidate.
 
           Native Windows installation, simulation, export, restart and data-preserving uninstall passed in qualification run $QUALIFICATION_RUN. The Mac job also verified its resource signature after real experiments; the browser installer-download qualification passed.
 
@@ -45,11 +46,12 @@ jobs:
 
           The Mac artifact is ad-hoc signed and remains an internal candidate pending Apple Developer ID signing and notarization.
           NOTES
-          if gh release view desktop-v1.2.0-projects-fix --repo "$REPOSITORY" >/dev/null 2>&1; then
-            gh release edit desktop-v1.2.0-projects-fix --repo "$REPOSITORY" --title 'Q-Studio Desktop 1.2.0 — Projects fix' --notes-file windows-notes.md
-            gh release upload desktop-v1.2.0-projects-fix --repo "$REPOSITORY" "$win" SHA256SUMS.txt --clobber
+          TAG="desktop-v${VERSION}-standalone"
+          if gh release view "$TAG" --repo "$REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$TAG" --repo "$REPOSITORY" --title "Q-Studio Desktop $VERSION — standalone runtime" --notes-file windows-notes.md
+            gh release upload "$TAG" --repo "$REPOSITORY" "$win" SHA256SUMS.txt --clobber
           else
-            gh release create desktop-v1.2.0-projects-fix --repo "$REPOSITORY" --target "$QUALIFIED_SHA" --prerelease --title 'Q-Studio Desktop 1.2.0 — Projects fix' --notes-file windows-notes.md "$win" SHA256SUMS.txt
+            gh release create "$TAG" --repo "$REPOSITORY" --target "$QUALIFIED_SHA" --prerelease --title "Q-Studio Desktop $VERSION — standalone runtime" --notes-file windows-notes.md "$win" SHA256SUMS.txt
           fi
           cat > mac-notes.md <<NOTES
           INTERNAL MAC CANDIDATE — ad-hoc signed, not notarized and not Gatekeeper-approved.
@@ -58,9 +60,9 @@ jobs:
 
           The owner has no Apple Developer account. This ad-hoc signed DMG must not be offered as a normally trusted public Mac download. Do not bypass Gatekeeper or remove quarantine as a substitute for notarization.
           NOTES
-          if gh release view desktop-v1.2.0-mac-projects-fix --repo "$REPOSITORY" >/dev/null 2>&1; then
-            gh release edit desktop-v1.2.0-mac-projects-fix --repo "$REPOSITORY" --title 'Q-Studio Desktop 1.2.0 — Mac Projects fix' --notes-file mac-notes.md --draft=false
-            gh release upload desktop-v1.2.0-mac-projects-fix --repo "$REPOSITORY" "$mac" SHA256SUMS.txt --clobber
+          if gh release view "$TAG" --repo "$REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$TAG" --repo "$REPOSITORY" --title "Q-Studio Desktop $VERSION — standalone runtime" --notes-file mac-notes.md --draft=false
+            gh release upload "$TAG" --repo "$REPOSITORY" "$mac" SHA256SUMS.txt --clobber
           else
-            gh release create desktop-v1.2.0-mac-projects-fix --repo "$REPOSITORY" --target "$QUALIFIED_SHA" --prerelease --title 'Q-Studio Desktop 1.2.0 — Mac Projects fix' --notes-file mac-notes.md "$mac" SHA256SUMS.txt
+            gh release create "$TAG" --repo "$REPOSITORY" --target "$QUALIFIED_SHA" --prerelease --title "Q-Studio Desktop $VERSION — standalone runtime" --notes-file mac-notes.md "$mac" SHA256SUMS.txt
           fi

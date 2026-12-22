@@ -1,4 +1,3 @@
-const {build,Platform,Arch}=require('electron-builder');
 const {execFileSync}=require('node:child_process');
 const fs=require('node:fs/promises');const path=require('node:path');
 const {sign,verify}=require('./mac-signing.cjs');
@@ -7,6 +6,7 @@ async function main(){
  const publicRelease=process.env.QSTUDIO_PUBLIC_RELEASE==='1';
  const identity=process.env.QSTUDIO_MAC_IDENTITY,profile=process.env.QSTUDIO_NOTARY_PROFILE;
  if(publicRelease && (!identity || !profile))throw Error('Public release blocked: Developer ID identity and notarytool keychain profile are required.');
+ const {build,Platform,Arch}=require('electron-builder');
  const {version}=require('./package.json');
  const output=path.resolve(process.env.QSTUDIO_DESKTOP_OUTPUT||path.join(__dirname,'dist-mac'));
  await fs.mkdir(output,{recursive:true});

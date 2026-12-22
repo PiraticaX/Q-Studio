@@ -307,11 +307,25 @@ def dashboard(ctx: Ctx):
                             GROUP BY 1 ORDER BY n DESC""")
         by_backend = q("""SELECT j.provider_id, j.backend, count(*) AS n, avg(j.runtime_ms) AS avg_runtime_ms
                           FROM execution_jobs j JOIN projects p ON p.id = j.project_id WHERE {W} GROUP BY 1, 2 ORDER BY n DESC""")
-        daily = q("""SELECT to_char(d.day, 'YYYY-MM-DD') AS day, count(j.id) AS n
-                     FROM generate_series(date_trunc('day', now()) - interval '13 days', date_trunc('day', now()), interval '1 day') AS d(day)
-                     LEFT JOIN execution_jobs j ON date_trunc('day', j.created_at) = d.day
-                       AND j.project_id IN (SELECT p.id FROM projects p WHERE {W})
-                     GROUP BY d.day ORDER BY d.day""")
+        # PostgreSQL uses generate_series/date_trunc; the embedded desktop
+        # runtime uses SQLite, which has no set-returning series function.
+        if str(getattr(ctx.db, "path", "")).endswith(".sqlite3"):
+            daily = q("""WITH RECURSIVE days(day) AS (
+                           SELECT date('now', '-13 days')
+                           UNION ALL
+                           SELECT date(day, '+1 day') FROM days WHERE day < date('now')
+                         )
+                         SELECT days.day AS day, count(j.id) AS n
+                         FROM days LEFT JOIN execution_jobs j
+                           ON date(j.created_at) = days.day
+                          AND j.project_id IN (SELECT p.id FROM projects p WHERE {W})
+                         GROUP BY days.day ORDER BY days.day""")
+        else:
+            daily = q("""SELECT to_char(d.day, 'YYYY-MM-DD') AS day, count(j.id) AS n
+                         FROM generate_series(date_trunc('day', now()) - interval '13 days', date_trunc('day', now()), interval '1 day') AS d(day)
+                         LEFT JOIN execution_jobs j ON date_trunc('day', j.created_at) = d.day
+                           AND j.project_id IN (SELECT p.id FROM projects p WHERE {W})
+                         GROUP BY d.day ORDER BY d.day""")
         hardware = q("""SELECT j.id, j.provider_id, j.backend, j.status, j.provider_job_id, j.created_at FROM execution_jobs j
                         JOIN projects p ON p.id = j.project_id WHERE {W} AND j.provider_id <> 'qstudio_local'
                         ORDER BY j.created_at DESC LIMIT 10""")

@@ -1,0 +1,35 @@
+Q-STUDIO DESKTOP 1.2.1
+=======================
+
+This ZIP contains the Q-Studio installer and the matching SHA-256 checksum.
+Q-Studio Desktop runs locally: simulations, projects and results stay on this
+computer unless you explicitly use an online integration.
+
+macOS (Apple Silicon)
+----------------------
+1. Unzip this file and open Q-Studio-1.2.1-arm64-internal.dmg.
+2. Drag Q-Studio to Applications and eject the mounted disk image.
+3. Open Applications and launch Q-Studio.
+4. This preview is not notarised with Apple. If macOS blocks the first launch,
+   open System Settings > Privacy & Security, scroll down, choose Open Anyway
+   for Q-Studio, then confirm Open. This approval is only needed after the
+   first blocked launch.
+
+Windows (x64)
+-------------
+1. Unzip this file and run Q-Studio-1.2.1-windows-x64-setup.exe.
+2. Follow the installer prompts and launch Q-Studio from the Start menu.
+3. If SmartScreen shows a publisher warning, choose More info > Run anyway
+   only if you downloaded this ZIP from the official QIRIS website and the
+   SHA-256 checksum matches the value in SHA256SUMS.txt.
+
+Verification
+------------
+macOS / Linux:
+  shasum -a 256 Q-Studio-1.2.1-arm64-internal.dmg
+Windows PowerShell:
+  Get-FileHash .\Q-Studio-1.2.1-windows-x64-setup.exe -Algorithm SHA256
+
+Keep your Q-Studio research folder when upgrading or uninstalling. Contact
+info@qiris.in with the version, operating system and the visible error message
+if you need support. Do not send credentials or private research data.

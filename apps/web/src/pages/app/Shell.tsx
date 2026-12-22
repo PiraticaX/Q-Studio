@@ -159,7 +159,7 @@ export function AppShell() {
       <span>engine qstudio-native 1.0.0</span>
       <span className="sep" />
       <span>{health ? (health.status === "ready" ? `● API ready · schema v${health.schema_version}` : "○ API unavailable") : "…"}</span>
-      <span>env {s.features?.environment}</span><span>{desktop ? "Q-Studio Desktop 1.1.1" : "Q-Studio 1.0.0"}</span>
+      <span>env {s.features?.environment}</span><span>{desktop ? "Q-Studio Desktop 1.2.1" : "Q-Studio 1.0.0"}</span>
     </footer>
     {desktop?.copilot && <><button className="btn sm" style={{position:"fixed",right:20,bottom:36,zIndex:80}} onClick={() => setCopilotDock(!copilotDock)} aria-expanded={copilotDock}>{copilotDock ? "Close Copilot" : "Open Copilot"}</button>
       <aside aria-label="Session Copilot" style={{display:copilotDock ? "block":"none",position:"fixed",right:16,top:60,bottom:82,width:"min(560px, calc(100vw - 32px))",overflowY:"auto",zIndex:79,background:"var(--bg)",border:"1px solid var(--border)",borderRadius:8,boxShadow:"0 12px 40px #0007",padding:12}}><RunCopilot logs={[]} /></aside></>}
