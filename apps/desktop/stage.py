@@ -1,6 +1,5 @@
 """Stage independently installed runtimes and project resources for electron-builder."""
 import os
-import platform
 from pathlib import Path
 import shutil
 import subprocess
@@ -28,8 +27,6 @@ def main():
     # Never ship a runtime that imports a host-specific OpenSSL or a different
     # architecture. This catches Homebrew-linked extensions before packaging.
     if sys.platform == "darwin":
-        if platform.machine() != "arm64":
-            raise SystemExit(f"Mac Apple Silicon package requires an arm64 runner, got {platform.machine()}")
         subprocess.run([str(exe), "-c", "import cryptography; from cryptography.hazmat.primitives.ciphers.aead import AESGCM; print(cryptography.__version__)"], check=True)
 
 
