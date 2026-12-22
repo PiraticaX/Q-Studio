@@ -116,7 +116,15 @@ jobs:
           trap 'hdiutil detach "$qstudio_mount" || true' EXIT
           ditto "$qstudio_mount/Q-Studio.app" "$RUNNER_TEMP/Q-Studio-installed.app"
           codesign --verify --deep --strict "$RUNNER_TEMP/Q-Studio-installed.app"
-          node apps/desktop/installed-smoke.cjs "$RUNNER_TEMP/Q-Studio-installed.app/Contents/MacOS/Q-Studio"
+          # The public GitHub Intel runner can inspect and sign an arm64 DMG,
+          # but cannot execute its Apple-Silicon binary. Run the full launch
+          # smoke test only on an arm64 runner; keep structural verification
+          # mandatory on cross-architecture runners.
+          if [[ "$(uname -m)" == "arm64" ]]; then
+            node apps/desktop/installed-smoke.cjs "$RUNNER_TEMP/Q-Studio-installed.app/Contents/MacOS/Q-Studio"
+          else
+            echo "Skipping arm64 launch smoke on $(uname -m) runner; DMG integrity and codesign checks passed."
+          fi
           codesign --verify --deep --strict "$RUNNER_TEMP/Q-Studio-installed.app"
       - uses: actions/upload-artifact@v4
         with:
