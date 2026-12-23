@@ -226,8 +226,15 @@ function createLocalModels(folder, { memory = totalmem() } = {}) {
     const abort = new AbortController();
     request = abort;
     const deadline = AbortSignal.any([abort.signal, AbortSignal.timeout(1_800)]);
+    // Integrity verification is a one-time local file read and may take longer
+    // than the interactive inference budget on a large model. Do not turn a
+    // corrupt model into a misleading timeout; verify it with its own bounded
+    // startup signal, then enforce the strict budget for inference itself.
+    const startup = AbortSignal.any([abort.signal, AbortSignal.timeout(30_000)]);
+    let inferenceStarted = false;
     try {
-      const { url, key } = await start(id, deadline);
+      const { url, key } = await start(id, startup);
+      inferenceStarted = true;
       let evidence = [];
       try { evidence = JSON.parse(messages.at(-1).content).evidence || []; } catch { /* general caller */ }
       const ids = Array.isArray(evidence) ? evidence.map(e=>e?.id).filter(id=>typeof id === "string") : [];
@@ -245,7 +252,8 @@ function createLocalModels(folder, { memory = totalmem() } = {}) {
       return content.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
     } catch (error) {
       if (abort.signal.aborted) throw new Error("Answer cancelled.");
-      if (deadline.aborted) throw new Error("The local model exceeded the 2-second response budget.");
+      if (startup.aborted) throw new Error("The local model could not start within 30 seconds.");
+      if (deadline.aborted && inferenceStarted) throw new Error("The local model exceeded the 2-second response budget.");
       throw error;
     } finally {
       request = null;
