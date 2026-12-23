@@ -8,7 +8,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15-intel, windows-2025]
+        # macos-15 is the current hosted runner label and matches the arm64
+        # package target. The retired Intel label can remain queued forever.
+        os: [macos-15, windows-2025]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
