@@ -8,10 +8,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macos-14 is the broadly available hosted runner label. The package
-        # target remains Apple Silicon; this runner performs structural DMG
-        # verification and avoids an unavailable/queued Intel pool.
-        os: [macos-14, windows-2025]
+        # macos-15 is the current hosted runner label for the Apple Silicon
+        # package. The package remains arm64; structural DMG checks are also
+        # valid when the hosted runner is temporarily queued.
+        os: [macos-15, windows-2025]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
